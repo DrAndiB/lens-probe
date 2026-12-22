@@ -93,6 +93,19 @@ class LensProbeTest {
         assertNull("undefined reference", baselineMm(a.copy(poseReference = "undefined"), b.copy(poseReference = "undefined")))
     }
 
+    @Test fun `ignores positions copied from the main lens`() {
+        val q = listOf(0.7f, -0.7f, 0f, 0f)
+        fun CameraInfo.at(y: Float) = copy(poseTranslation = listOf(0f, y, 0f), poseRotation = q, poseReference = "primary camera")
+        val cams = cameras.map { if (it.id == "2") it.at(0.018f) else it.at(0f) }
+        val p = Probe("Test phone", cams, groupLenses(cams))
+        val (wide, main, tele, longTele) = p.rearLenses
+        assertEquals(setOf(wide.key, main.key), p.positioned.filter { k -> p.rearLenses.any { it.key == k } }.toSet())
+        assertEquals(18.0, p.baseline(wide, main)!!, 0.001)
+        assertNull(p.baseline(wide, tele))
+        assertNull(p.baseline(tele, longTele))
+        assertTrue(reportText(p, "1").contains("placeholder, same as another lens"))
+    }
+
     @Test fun `estimates stereo depth noise from the coarser lens`() {
         val main = rear[1].info
         val wide = rear[0].info
@@ -168,7 +181,7 @@ class LensProbeTest {
                 ),
             )
             val text = reportText(full, "1")
-            assertTrue(text.contains("works, 1440x1080 at 30.0 fps + 1440x1080 at 30.0 fps, 0.4 ms apart"))
+            assertTrue(text.contains("works, 1440x1080 at 30.0 fps + 1440x1080 at 30.0 fps, 0.4 ms apart by the phone's own timestamps"))
             assertTrue(text.contains("failed: the phone refused this combination"))
             assertFalse(text.contains("null"))
             val f = findings(full)

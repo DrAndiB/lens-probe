@@ -105,6 +105,20 @@ fun calibrationKind(info: CameraInfo): Calibration {
 fun hasPose(info: CameraInfo): Boolean =
     info.poseTranslation?.size == 3 && info.poseRotation?.size == 4 && info.poseReference != "undefined"
 
+/**
+ * Keys of the lenses with a position worth using. Some phones fill in the main lens's position for
+ * lenses that they have no value for. When several lenses share one position, only the lens that
+ * the logical camera itself stands for (the reference) keeps it.
+ */
+fun lensesWithPosition(lenses: List<Lens>, logicalIds: Set<String>): Set<String> =
+    lenses.filter { hasPose(it.info) }
+        .groupBy { it.info.facing to it.info.poseTranslation }
+        .flatMap { (_, same) ->
+            if (same.size == 1) same
+            else same.filter { l -> l.routes.any { it.physicalId == null && it.deviceId in logicalIds } }
+        }
+        .map { it.key }.toSet()
+
 /** Distance between two lenses from their reported positions, or null if they say nothing useful. */
 fun baselineMm(a: CameraInfo, b: CameraInfo): Double? {
     if (!hasPose(a) || !hasPose(b) || a.poseReference != b.poseReference) return null

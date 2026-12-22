@@ -45,7 +45,7 @@ fun findings(p: Probe): List<Finding> {
 
     val measured = rear.filter { calibrationKind(it.info) == Calibration.MEASURED }
     val nominal = rear.filter { calibrationKind(it.info) == Calibration.NOMINAL }
-    val posed = rear.filter { hasPose(it.info) }
+    val posed = rear.filter { it.key in p.positioned }
     out += Finding(
         if (measured.isEmpty() && nominal.isNotEmpty()) Level.PARTIAL else levelOf(measured.size, rear.size),
         "Factory calibration",
@@ -69,8 +69,8 @@ fun findings(p: Probe): List<Finding> {
 
     val fixed = rear.filter { it.info.manualSensor && it.info.manualFocus }
     out += Finding(
-        levelOf(fixed.size, rear.size), "Focus and exposure can be locked",
-        if (fixed.isEmpty()) "Not on any rear lens." else "On ${names(fixed)}.",
+        if (fixed.isEmpty()) Level.BAD else Level.UNKNOWN, "Focus and exposure can be locked",
+        if (fixed.isEmpty()) "Not on any rear lens." else "Promised for ${names(fixed)}. This app doesn't test it.",
     )
     return out
 }
@@ -79,7 +79,7 @@ fun describe(o: StreamOutcome?): String {
     if (o == null) return "not tried"
     if (!o.ok) return "failed" + (o.error?.let { ": $it" } ?: "")
     val s = o.streams.joinToString(" + ") { st -> "${st.size} at ${st.fps?.fmt(1) ?: "?"} fps" }
-    return "works, $s" + (o.offsetMs?.let { ", ${it.fmt(1)} ms apart" } ?: "")
+    return "works, $s" + (o.offsetMs?.let { ", ${it.fmt(1)} ms apart by the phone's own timestamps" } ?: "")
 }
 
 /** Everything as plain text, meant to be shared and read outside the app. */
@@ -102,6 +102,7 @@ fun reportText(p: Probe, appVersion: String): String = buildString {
     append("\nLENSES\n")
     for (l in p.lenses) {
         append(l.name).append('\n')
+        if (hasPose(l.info) && l.key !in p.positioned) line("position", "placeholder, same as another lens")
         line("ways to reach it", l.routes.joinToString("; ").ifEmpty { "none" })
         val t = p.lensTest(l.key)
         if (t != null) {
@@ -128,7 +129,7 @@ fun reportText(p: Probe, appVersion: String): String = buildString {
             line("RAW", describe(t.raw))
         }
         line("phone claims support", t.preview.declaredSupported)
-        baselineMm(a.info, b.info)?.let { base ->
+        p.baseline(a, b)?.let { base ->
             line("distance between lenses", "${base.fmt(1)} mm")
             val (sa, sb) = t.preview.streams.takeIf { it.size == 2 }?.let { it[0].size to it[1].size } ?: return@let
             line("estimated depth noise at 30 cm", stereoNoiseMm(300.0, base, a.info, sa, b.info, sb)?.let { "${it.fmt(2)} mm" })

@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "lens-probe"
-include(":app")
+include(":app", ":scanner", ":cameras")

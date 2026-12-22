@@ -43,12 +43,10 @@ import lu.andreasbraun.lensprobe.Probe
 import lu.andreasbraun.lensprobe.ProbeViewModel
 import lu.andreasbraun.lensprobe.StreamOutcome
 import lu.andreasbraun.lensprobe.Thumb
-import lu.andreasbraun.lensprobe.baselineMm
 import lu.andreasbraun.lensprobe.calibrationKind
 import lu.andreasbraun.lensprobe.closestFocusCm
 import lu.andreasbraun.lensprobe.findings
 import lu.andreasbraun.lensprobe.fmt
-import lu.andreasbraun.lensprobe.hasPose
 import lu.andreasbraun.lensprobe.largest
 
 private val Good = Color(0xFF7ED492)
@@ -134,7 +132,7 @@ private fun Results(vm: ProbeViewModel, probe: Probe, onShare: () -> Unit, onCop
     }
 
     Heading("Rear lenses")
-    probe.rearLenses.forEach { LensCard(it, probe.lensTest(it.key), vm.thumbs[it.key]) }
+    probe.rearLenses.forEach { LensCard(it, it.key in probe.positioned, probe.lensTest(it.key), vm.thumbs[it.key]) }
 
     if (probe.pairTests.isNotEmpty()) {
         Heading("Two lenses at once")
@@ -160,7 +158,7 @@ private fun FindingRow(f: Finding) {
 }
 
 @Composable
-private fun LensCard(lens: Lens, test: LensTest?, thumb: Thumb?) {
+private fun LensCard(lens: Lens, positioned: Boolean, test: LensTest?, thumb: Thumb?) {
     var open by remember(lens.key) { mutableStateOf(false) }
     val i = lens.info
     Panel(Modifier.clickable { open = !open }) {
@@ -190,7 +188,7 @@ private fun LensCard(lens: Lens, test: LensTest?, thumb: Thumb?) {
             Dim("Aperture: " + i.apertures.joinToString(", ") { "f/${it.fmt(1)}" }.ifEmpty { "not given" })
             Dim("Manual exposure: ${yes(i.manualSensor)}. Manual focus: ${yes(i.manualFocus)}.")
             Dim("Stabiliser: " + if (!i.hasOis) "none" else if (i.oisCanBeOff) "can be switched off" else "always on")
-            Dim("Lens position: " + if (hasPose(i)) "given" else "not given")
+            Dim("Lens position: " + if (positioned) "given" else "not given")
             Dim("Clock shared with motion sensors: ${yes(i.realtimeClock)}")
         }
         Text(
@@ -212,7 +210,7 @@ private fun PairCard(t: PairTest, probe: Probe) {
             Outcome("RAW", t.raw)
             t.preview.offsetMs?.let { Dim("Pictures ${it.fmt(1)} ms apart") }
         }
-        baselineMm(a.info, b.info)?.let { Dim("Lenses ${it.fmt(1)} mm apart") }
+        probe.baseline(a, b)?.let { Dim("Lenses ${it.fmt(1)} mm apart") }
     }
 }
 

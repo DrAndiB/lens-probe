@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APKs
 
 on:
   push:
@@ -67,13 +67,15 @@ jobs:
           done
           exit 1
 
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "lens-probe-${{ github.run_number }}.apk"
+      - name: Name the APKs
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "lens-probe-${{ github.run_number }}.apk"
+          cp scanner/build/outputs/apk/release/scanner-release.apk "object-scan-${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: lens-probe-apk
-          path: lens-probe-*.apk
+          name: apks
+          path: "*.apk"
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
@@ -83,9 +85,9 @@ jobs:
         run: |
           TAG="build-${{ github.run_number }}"
           printf 'Automatic build of %s\n\n%s\n' "${GITHUB_SHA::7}" "$COMMIT_MSG" > notes.md
-          gh release create "$TAG" "lens-probe-${{ github.run_number }}.apk" \
+          gh release create "$TAG" "object-scan-${{ github.run_number }}.apk" "lens-probe-${{ github.run_number }}.apk" \
             --target "$GITHUB_SHA" \
-            --title "Lens Probe build ${{ github.run_number }}" \
+            --title "Build ${{ github.run_number }}" \
             --notes-file notes.md \
             --latest
           # Keep only the five newest builds.

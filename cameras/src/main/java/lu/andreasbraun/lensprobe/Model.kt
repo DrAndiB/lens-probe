@@ -110,6 +110,14 @@ data class Probe(
     val testsComplete: Boolean = false,
 ) {
     val rearLenses: List<Lens> get() = lenses.filter { it.info.facing == Facing.BACK }
+    /** Lenses whose reported position is a real one. */
+    val positioned: Set<String> by lazy {
+        lensesWithPosition(lenses, cameras.filter { it.isLogical }.map { it.id }.toSet())
+    }
+
+    fun baseline(a: Lens, b: Lens): Double? =
+        if (a.key in positioned && b.key in positioned) baselineMm(a.info, b.info) else null
+
     fun lens(key: String): Lens? = lenses.firstOrNull { it.key == key }
     fun lensTest(key: String): LensTest? = lensTests.firstOrNull { it.lensKey == key }
 }
