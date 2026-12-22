@@ -77,7 +77,10 @@ def fail(why):
 
 
 tools = SDK / "cmdline-tools/latest/bin"
-subprocess.run([str(tools / "sdkmanager"), "--install", IMAGE, "emulator", "platform-tools"], input="y\n" * 20, text=True, check=True, stdout=subprocess.DEVNULL)
+for attempt in range(4):  # the download of the system image breaks now and then
+    if subprocess.run([str(tools / "sdkmanager"), "--install", IMAGE, "emulator", "platform-tools"], input="y\n" * 20, text=True, stdout=subprocess.DEVNULL).returncode == 0:
+        break
+    time.sleep(10)
 subprocess.run([str(tools / "avdmanager"), "create", "avd", "-n", "try", "-k", IMAGE, "-d", "pixel_6", "--force"], input="no\n", text=True, check=True, stdout=subprocess.DEVNULL)
 emulator = subprocess.Popen([str(SDK / "emulator/emulator"), "-avd", "try", "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect",
                              "-memory", "6144", "-cores", "4", "-partition-size", "4096"], stdout=open(OUT / "emulator.log", "w"), stderr=subprocess.STDOUT)
