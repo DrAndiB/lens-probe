@@ -1,8 +1,10 @@
 name: Try the app in an emulator
 
-# Started by hand. Installs Object Scan, gives it a simulated scan, makes the model and takes screenshots.
+# Started by hand, or by pushing to a branch called try/something. Installs Object Scan, gives it a simulated scan, makes the model and takes screenshots.
 on:
   workflow_dispatch:
+  push:
+    branches: ['try/**']
 
 permissions:
   contents: read
