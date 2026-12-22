@@ -1,29 +1,45 @@
-# Lens Probe
+# Object Scan and Lens Probe
 
-A small Android app that finds out what a phone's rear cameras offer to other apps. It was written to decide how a 3D object scanner could be built for the Galaxy S26 Ultra, but runs on any phone with Android 12 or newer.
+A 3D scanner for small objects, built for the Galaxy S26 Ultra. The phone takes the pictures, a PC makes the model.
 
-No internet permission. It saves no pictures; results leave the phone only through the Share or Copy button.
+```mermaid
+flowchart LR
+    A[Object Scan app<br/>main lens or 3x + ultrawide] -->|one ZIP| B[Shared folder<br/>e.g. OneDrive]
+    B --> C[PC: scan3d.py]
+    C --> D[model.stl, model.ply,<br/>report with real size]
+```
 
-## What it answers
+## Object Scan (`scanner/`)
 
-- **Which lenses can an app use?** It reads every camera ID, including lenses inside a logical camera and IDs that are missing from the official list, and merges IDs that lead to the same lens.
-- **Is there factory calibration?** Intrinsics, distortion and lens positions, and whether the values look measured or are just textbook values.
-- **Does RAW work?** Tested by taking RAW frames, not by trusting the phone's promise.
-- **Which pairs can stream together?** Each pair runs at preview size, at full size and in RAW. The app checks that the frames come from the right lens and how far apart in time they are.
-- **Can focus, exposure and the stabiliser be locked?**
+- Runs the main lens (or the 3x) and the ultrawide at the same time, both at full size. The first gives the shape, the second helps with orientation and gives the real size.
+- Fixes focus, exposure and white balance, then checks in the phone's own report that they really stay fixed.
+- Guides the person around the object and takes each picture by itself as soon as the view is new, the phone is still and the picture is sharp.
+- Saves a description of every picture: angles, focus, exposure, time stamps and the lens calibration.
 
-## How the pair test works
+Tips: bright, even light; the object on a printed page or newspaper; walk around the object instead of turning it. Shiny, transparent or plain surfaces need a matt spray.
 
-For each pair, it tries these ways until one works:
+## The model (`pc/`)
 
-1. both lenses as physical streams inside one logical camera (`OutputConfiguration.setPhysicalCameraId`)
-2. two cameras opened side by side
-3. unlisted camera IDs
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python -m pip install -r pc\requirements.txt
+.venv\Scripts\python pc\scan3d.py "C:\path\to\scan-20261222-134501.zip"
+```
+
+Or open this folder in Claude Code and say "process my latest scan": [CLAUDE.md](CLAUDE.md) holds the instructions.
+
+It finds the position of every picture (COLMAP), takes the scale from the known distance between the two lenses, measures the surface with stereo pairs and merges them (Open3D). No graphics card is needed.
+
+## Lens Probe (`app/`)
+
+Finds out what a phone's rear cameras offer to other apps: which lenses can be used, whether there is factory calibration, whether RAW works, and which pairs can stream together. It tests with real pictures instead of trusting the phone's promises.
+
+## Privacy
+
+Neither app has internet access. Pictures leave the phone only through the share menu.
 
 ## Build
 
-GitHub Actions runs the unit tests, builds a signed release APK on every push to `main` and publishes it under **Releases** (the five newest builds are kept).
-
-Local build: `./gradlew assembleRelease` (Android SDK required).
+GitHub Actions runs the unit tests, builds signed release APKs on every push to `main` and publishes them under **Releases** (the five newest builds are kept).
 
 The signing setup is the same as in the Moderator Timer: optional repository secrets `SIGNING_KEYSTORE_B64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`; without them the committed CI key is used so updates install over each other.

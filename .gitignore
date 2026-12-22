@@ -10,3 +10,10 @@ captures/
 .cxx/
 *.apk
 *.aab
+
+# Scans and models are private: this repository is public
+*.zip
+*-model/
+*-truth.ply
+.venv/
+__pycache__/
