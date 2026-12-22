@@ -72,6 +72,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
     var onTaken: (() -> Unit)? = null
 
     private var positioned: Set<String> = emptySet()
+
+    /** The real size follows from the distance between the two lenses, if the phone reports it. */
+    fun knowsSize(s: LensSetup) = s.detail.key in positioned && s.wide.key in positioned
     private var camera: ScanCamera? = null
 
     // Used on the camera thread only, once a scan has started.
@@ -232,7 +235,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
                     r.name,
                     scanJson(
                         r.name, "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", BuildConfig.VERSION_NAME,
-                        cam.setup, cam.setup.wide.key in positioned && cam.setup.detail.key in positioned, r.lock, all,
+                        cam.setup, knowsSize(cam.setup), r.lock, all,
                     ),
                 )
             } catch (e: Exception) {

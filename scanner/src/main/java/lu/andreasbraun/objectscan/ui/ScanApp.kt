@@ -82,7 +82,7 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
         else -> {
             Panel {
                 Body("Put the object on a printed page or a newspaper, in bright, even light. Leave room to walk around it.")
-                if (setups.size > 1) setups.forEachIndexed { i, s -> LensChoice(s, i == 0, vm.chosen == i) { vm.chosen = i } }
+                if (setups.size > 1) setups.forEachIndexed { i, s -> LensChoice(s, i == 0, vm.knowsSize(s), vm.chosen == i) { vm.chosen = i } }
                 Button(onClick = { vm.startCapture() }, enabled = vm.making == null) { Text("New scan") }
                 if (vm.making != null) Dim("A model is being made. Wait for it or stop it first.")
             }
@@ -102,7 +102,7 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
 }
 
 @Composable
-private fun LensChoice(s: LensSetup, first: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun LensChoice(s: LensSetup, first: Boolean, knowsSize: Boolean, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
@@ -110,7 +110,10 @@ private fun LensChoice(s: LensSetup, first: Boolean, selected: Boolean, onClick:
         RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(end = 12.dp))
         Column {
             Body(s.detail.name)
-            Dim(if (first) "For most objects. Start with this one." else "Finer detail on small objects, from further away.")
+            Dim(
+                (if (first) "For most objects. Start with this one." else "Finer detail on small objects, from further away.") +
+                    if (knowsSize) "" else " Gives the shape, but not the real size.",
+            )
         }
     }
 }

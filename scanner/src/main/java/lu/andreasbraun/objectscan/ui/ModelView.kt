@@ -107,7 +107,7 @@ private class Renderer3d : GLSurfaceView.Renderer {
         val view = FloatArray(16)
         val projection = FloatArray(16)
         val both = FloatArray(16)
-        val distance = m.radius * 3.4f / zoom
+        val distance = m.radius * 2.7f / zoom
         Matrix.setIdentityM(view, 0)
         Matrix.translateM(view, 0, 0f, 0f, -distance)
         Matrix.rotateM(view, 0, tilt - 90, 1f, 0f, 0f) // the model stands on z = 0, the screen's up is y
