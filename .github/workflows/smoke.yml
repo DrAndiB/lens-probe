@@ -27,6 +27,8 @@ jobs:
         run: ./gradlew --no-daemon :scanner:assembleDebug
       - name: Simulate a scan
         run: |
+          set -o pipefail
+          sudo apt-get install -y -q libegl1 libgl1 > /dev/null
           pip install -q -r pc/requirements.txt
           cd pc && python simulate_scan.py "$RUNNER_TEMP/scan-20261222-120000.zip" --scale 0.4 | tail -1
       - name: Allow the emulator to use the processor directly

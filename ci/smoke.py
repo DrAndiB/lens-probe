@@ -1,4 +1,5 @@
 """Drives Object Scan in an Android emulator the way a person would, and takes pictures of the screen."""
+import base64
 import os
 import re
 import subprocess
@@ -8,6 +9,8 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+
+import cv2
 
 SCAN, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 APP = "lu.andreasbraun.objectscan.debug"
@@ -27,6 +30,12 @@ def adb(*args, check=True, **kw):
 
 def shot(name):
     (OUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", text=False))
+    # A small copy goes into the log, for anyone who can read the log but not the stored files
+    img = cv2.imread(str(OUT / f"{name}.png"))
+    small = cv2.imencode(".jpg", cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 70])[1]
+    text = base64.b64encode(small.tobytes()).decode()
+    for i in range(0, len(text), 4000):
+        print(f"SHOT {name} {text[i:i + 4000]}")
     print("screenshot", name, flush=True)
 
 
