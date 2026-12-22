@@ -19,7 +19,12 @@ android {
         targetSdk = 36
         versionCode = ciBuildNumber ?: 1
         versionName = "0.1.${ciBuildNumber ?: 0}"
+        // The model maker in core/ is C++. Every phone with Android 12 and this kind of camera is arm64.
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
+
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
 
     signingConfigs {
         create("release") {
@@ -88,4 +93,5 @@ dependencies {
 
 
     testImplementation(libs.junit)
+    testImplementation(libs.json) // the real one: Android only has a stub in unit tests
 }

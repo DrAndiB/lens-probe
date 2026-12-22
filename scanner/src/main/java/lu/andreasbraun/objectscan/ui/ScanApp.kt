@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -32,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import lu.andreasbraun.lensprobe.fmt
 import lu.andreasbraun.objectscan.LensSetup
+import lu.andreasbraun.objectscan.ModelInfo
+import lu.andreasbraun.objectscan.ModelMesh
 import lu.andreasbraun.objectscan.Page
 import lu.andreasbraun.objectscan.SavedScan
 import lu.andreasbraun.objectscan.ScanViewModel
@@ -79,7 +83,8 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
             Panel {
                 Body("Put the object on a printed page or a newspaper, in bright, even light. Leave room to walk around it.")
                 if (setups.size > 1) setups.forEachIndexed { i, s -> LensChoice(s, i == 0, vm.chosen == i) { vm.chosen = i } }
-                Button(onClick = { vm.startCapture() }) { Text("New scan") }
+                Button(onClick = { vm.startCapture() }, enabled = vm.making == null) { Text("New scan") }
+                if (vm.making != null) Dim("A model is being made. Wait for it or stop it first.")
             }
         }
     }
@@ -88,7 +93,9 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
         vm.scans.forEach { s ->
             Panel(Modifier.clickable { vm.openScan(s) }) {
                 Body(readable(s.name))
-                Dim("${s.pictures} views, ${megabytes(s)}")
+                val making = vm.making?.takeIf { it.scan == s.name }
+                Dim("${s.pictures} views, ${megabytes(s)}" + if (s.hasModel) ", with model" else "")
+                if (making != null) LinearProgressIndicator(progress = { making.part }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -111,31 +118,88 @@ private fun LensChoice(s: LensSetup, first: Boolean, selected: Boolean, onClick:
 @Composable
 private fun ScanScreen(vm: ScanViewModel, s: SavedScan, onShare: (Uri) -> Unit) = Screen {
     var asking by remember { mutableStateOf(false) }
+    val making = vm.making
+    val here = making?.scan == s.name
     Title(readable(s.name))
     Dim("${s.pictures} views, ${megabytes(s)}")
     vm.message?.let { Warning(it) }
+
+    val model = vm.model
+    if (making != null && here) {
+        Panel {
+            Body(making.label)
+            LinearProgressIndicator(progress = { making.part }, modifier = Modifier.fillMaxWidth())
+            Dim("Keep the app open. The work pauses when you switch to another app.")
+            OutlinedButton(onClick = { vm.stopModel() }) { Text("Stop") }
+        }
+    } else if (model != null) {
+        ModelPanel(model.first, model.second, { vm.shareModel(s, it, onShare) })
+    }
+    if (!here) {
+        Panel {
+            if (model == null) {
+                Body("Make the 3D model on this phone. That is a few minutes of hard work for it, so expect it to get warm.")
+                Button(onClick = { vm.makeModel(s) }, enabled = making == null) { Text("Make the model") }
+            } else {
+                OutlinedButton(onClick = { vm.makeModel(s) }, enabled = making == null) { Text("Make it again") }
+            }
+            if (making != null) Dim("Another model is being made right now.")
+        }
+    }
+
     Panel {
         val progress = vm.exporting
         if (progress != null) {
-            Body("Packing the scan")
+            Body("Packing the pictures")
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         } else {
-            Body("Export packs the scan into ${s.name}.zip in Downloads/ObjectScan and opens the share menu. Choose a folder that also exists on your PC, such as OneDrive.")
-            Button(onClick = { vm.export(s, onShare) }) { Text("Export and share") }
+            Body("Or make it on a PC. This packs all pictures into ${s.name}.zip in Downloads/ObjectScan and opens the share menu.")
+            OutlinedButton(onClick = { vm.export(s, onShare) }) { Text("Export pictures") }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(onClick = { vm.home() }) { Text("Back") }
-        OutlinedButton(onClick = { asking = true }, enabled = vm.exporting == null) { Text("Delete scan") }
+        OutlinedButton(onClick = { asking = true }, enabled = vm.exporting == null && !here) { Text("Delete scan") }
     }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text("Delete this scan?") },
-            text = { Text("The ${s.pictures} views are removed from the app. A ZIP that you exported stays where it is.") },
+            text = { Text("The ${s.pictures} views and the model are removed from the app. Files that you exported stay where they are.") },
             confirmButton = { TextButton(onClick = { asking = false; vm.delete(s) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep") } },
         )
+    }
+}
+
+@Composable
+private fun ModelPanel(info: ModelInfo, mesh: ModelMesh, onShare: (String) -> Unit) {
+    var coloured by remember { mutableStateOf(true) }
+    var details by remember { mutableStateOf(false) }
+    AndroidView(
+        factory = { ModelView(it) },
+        update = { it.show(mesh, coloured) },
+        modifier = Modifier.fillMaxWidth().height(380.dp),
+    )
+    Panel {
+        if (info.realSize) {
+            Body("${info.length.fmt(1)} × ${info.width.fmt(1)} × ${info.height.fmt(1)} mm")
+            Dim("Length, width and height. Check one of them with a ruler the first time.")
+        } else {
+            Warning("The real size is not known.")
+        }
+        if (info.patchy) Warning("Large parts had too little pattern to measure. A matt spray, some chalk dust or more light helps.")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { onShare("stl") }) { Text("Share for printing") }
+            OutlinedButton(onClick = { coloured = !coloured }) { Text(if (coloured) "Shape only" else "Colours") }
+        }
+        OutlinedButton(onClick = { onShare("ply") }) { Text("Share with colours") }
+        Dim("The printing file (STL) is closed: parts that no picture shows are filled in. The coloured file (PLY) keeps the gaps.")
+        if (details) {
+            Dim("Made in ${info.seconds / 60}:${"%02d".format(java.util.Locale.ROOT, info.seconds % 60)} minutes. ${info.triangles} triangles, ${info.cubeMm.fmt(2)} mm grid.")
+            info.notes.forEach { Dim(it) }
+        }
+        TextButton(onClick = { details = !details }) { Text(if (details) "Hide details" else "Details") }
     }
 }
 

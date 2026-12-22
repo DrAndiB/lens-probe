@@ -61,9 +61,9 @@ class MainActivity : ComponentActivity() {
                     outline = Color(0xFF55524C),
                 ),
             ) {
-                val capturing = vm.page == Page.CAPTURE
-                LaunchedEffect(capturing) {
-                    if (capturing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val busy = vm.page == Page.CAPTURE || vm.making != null
+                LaunchedEffect(busy) {
+                    if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 ScanApp(
@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun share(uri: Uri) {
-        val send = Intent(Intent.ACTION_SEND).setType("application/zip")
+        val send = Intent(Intent.ACTION_SEND).setType(contentResolver.getType(uri) ?: "application/octet-stream")
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uri)

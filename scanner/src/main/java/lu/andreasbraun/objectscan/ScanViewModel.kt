@@ -1,5 +1,6 @@
 package lu.andreasbraun.objectscan
 
+import android.app.ActivityManager
 import android.app.Application
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraManager
@@ -16,12 +17,16 @@ import lu.andreasbraun.lensprobe.groupLenses
 import lu.andreasbraun.lensprobe.lensesWithPosition
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 enum class Page { HOME, CAPTURE, SCAN }
 enum class Stage { STARTING, AIMING, LOCKING, CAPTURING, SAVING }
 
 /** A frame for the screen. A new object each time, so that the screen notices the change. */
 class PreviewFrame(val bitmap: Bitmap)
+
+/** A model that is being made. [scan] is its name, [part] runs from 0 to 1. */
+class Making(val scan: String, val label: String, val part: Float)
 
 class Live(val view: ViewDir?, val hint: Hint?, val move: Move?, val cells: Set<Pair<Int, Int>>, val shots: Int)
 
@@ -53,6 +58,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
     var message by mutableStateOf<String?>(null)
     var exporting by mutableStateOf<Float?>(null)
         private set
+
+    /** Not null while a model is being made. */
+    var making by mutableStateOf<Making?>(null)
+        private set
+
+    /** The model of the scan that is open, if it has one. */
+    var model by mutableStateOf<Pair<ModelInfo, ModelMesh>?>(null)
+        private set
+    private var maker: ModelMaker? = null
 
     /** Told on the main thread each time a picture was taken. */
     var onTaken: (() -> Unit)? = null
@@ -98,6 +112,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
 
     fun startCapture() {
         val setup = setups?.getOrNull(chosen) ?: return
+        if (making != null) return // the camera and the model maker together need too much memory
         if (!orientation.start()) {
             message = "This phone has no gyroscope, which the scan needs."
             return
@@ -149,6 +164,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
             main.post {
                 scans = list
                 current = info.takeIf { it.pictures > 0 }
+                model = null
                 page = if (info.pictures > 0) Page.SCAN else Page.HOME
             }
         }
@@ -241,7 +257,53 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
 
     fun openScan(s: SavedScan) {
         current = s
+        model = null
+        message = null
         page = Page.SCAN
+        loadModel(s.name)
+    }
+
+    private fun loadModel(name: String) = worker.execute {
+        val m = runCatching { store.model(name) }.getOrNull()
+        main.post { if (current?.name == name) model = m }
+    }
+
+    // ---- Making a model on the phone
+
+    fun makeModel(s: SavedScan) {
+        if (making != null) return
+        val memory = ActivityManager.MemoryInfo()
+        getApplication<Application>().getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        val m = ModelMaker(store.folder(s.name), Runtime.getRuntime().availableProcessors(), memory.availMem / 1_000_000)
+        maker = m
+        message = null
+        making = Making(s.name, "Starting", 0f)
+        thread(name = "object-scan-model") {
+            val result = runCatching {
+                val (stl, ply) = store.modelFiles(s.name)
+                m.run(stl, ply) { label, part -> main.post { if (maker === m) making = Making(s.name, label, part) } }
+                    .also { store.saveModel(s.name, it) }
+            }
+            val info = store.info(s.name)
+            main.post {
+                maker = null
+                making = null
+                if (current?.name == s.name) current = info
+                result.onSuccess { loadModel(s.name) }.onFailure {
+                    if (it !is ModelStopped) message = if (it is ModelProblem) it.message else "No model: ${it.message ?: it.javaClass.simpleName}"
+                }
+            }
+        }
+    }
+
+    fun stopModel() {
+        maker?.cancel()
+    }
+
+    /** [extension] is stl for printing or ply for colours. */
+    fun shareModel(s: SavedScan, extension: String, share: (Uri) -> Unit) = worker.execute {
+        val result = runCatching { store.exportModel(s.name, extension) }
+        main.post { result.onSuccess(share).onFailure { message = "Export failed: ${it.message ?: it.javaClass.simpleName}" } }
     }
 
     fun home() {
@@ -269,6 +331,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
     }
 
     override fun onCleared() {
+        maker?.cancel()
         camera?.close()
         orientation.stop()
         worker.shutdown()

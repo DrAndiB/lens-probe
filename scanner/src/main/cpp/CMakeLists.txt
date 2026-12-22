@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.22)
+project(objectscan CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../core)
+add_library(objectscan SHARED jni.cpp ${CORE}/sift.cpp ${CORE}/poses.cpp ${CORE}/stereo.cpp ${CORE}/surface.cpp ${CORE}/scan3d.cpp)
+target_include_directories(objectscan PRIVATE ${CORE})
+target_compile_options(objectscan PRIVATE -O3 -Wall)
+# Newer phones use 16 KB memory pages
+target_link_options(objectscan PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(objectscan jnigraphics)

@@ -200,6 +200,58 @@ class ObjectScanTest {
         }
     }
 
+    @Test fun `the model maker reads back what the capture wrote`() {
+        val lens = CameraInfo(
+            "5", focalLengths = listOf(6.5f), sensorWidthMm = 9.79f, sensorHeightMm = 7.34f, yuvSizes = listOf(Px(4080, 3060)),
+            intrinsics = listOf(2822.932f, 2826.521f, 2023.901f, 1543.313f, 0f), calibrationArray = Px(4080, 3060),
+            distortion = listOf(0.122198f, -0.316282f, 0.239248f, 0.01f, 0.02f), poseTranslation = listOf(0f, 0.018f, 0f), poseRotation = listOf(0.7f, -0.7f, 0f, 0.1f),
+        )
+        val both = findSetups(groupLenses(listOf(phone[0], phone[1], lens.copy(listed = false))))[0]
+        val st = LensState(5L)
+        val shots = listOf(
+            ShotMeta(1, st, st, listOf(0.1f, 0.2f, 0.3f, 0.9f), ViewDir(0.0, 0.0), 0.0, 0.4, true),
+            ShotMeta(2, st, st, null, null, 0.0, 0.4, true),
+        )
+        val lock = LockInfo(true, true, false, null, 4f, 10_000_000L, 400, Light.GOOD, 0.4, "off")
+        val scan = readScan(scanJson("scan", "S26", "1", both, true, lock, shots))
+        assertEquals("pictures without motion data can't be used", listOf("0001.jpg"), scan.files)
+        assertEquals(4, scan.rotations.size)
+        assertEquals(0.9, scan.rotations[3], 1e-6)
+        assertEquals(250.0, scan.distanceMm, 1e-6)
+        assertTrue(scan.positionKnown)
+        assertFalse(scan.straightened)
+        assertEquals(4080, scan.pictureWidth)
+        val want = listOf(4080.0, 3060.0, 2822.932, 2826.521, 2023.901, 1543.313, 0.122198, -0.316282, 0.239248, 0.01, 0.02, 0.0, 0.018, 0.0, 0.7, -0.7, 0.0, 0.1)
+        assertEquals(36, scan.lens.size)
+        want.forEachIndexed { i, v -> assertEquals("value $i", v, scan.lens[i], 1e-3) }
+        // The ultrawide in this phone has no calibration: estimated from its focal length instead
+        assertEquals(2.2 / 5.71 * 4080, scan.lens[18 + 2], 1e-2)
+        assertEquals(0.7071, scan.lens[18 + 14], 1e-3)
+    }
+
+    @Test fun `keeps the facts about a model`() {
+        val info = ModelInfo(97.5, 61.6, 69.9, true, 199000, 0.5, 55, 56, false, 84, listOf("One \"note\"", "Another"))
+        assertEquals(info, ModelInfo.fromJson(info.toJson()))
+    }
+
+    @Test fun `reads a coloured model`() {
+        val head = "ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nelement face 1\nend_header\n".toByteArray()
+        val body = ByteBuffer.allocate(3 * 27 + 13).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (i in 0..2) {
+            body.putFloat(i * 2f).putFloat(0f).putFloat(5f).putFloat(0f).putFloat(0f).putFloat(1f)
+            body.put(10).put(20).put((200 + i).toByte())
+        }
+        body.put(3).putInt(0).putInt(1).putInt(2)
+        val m = readPly((head + body.array()).inputStream())
+        assertEquals(3, m.cornerCount)
+        assertEquals(2f, m.vertices.getFloat(ModelMesh.STRIDE), 0f)
+        assertEquals(202.toByte(), m.vertices.get(2 * ModelMesh.STRIDE + 26))
+        assertEquals((-1).toByte(), m.vertices.get(2 * ModelMesh.STRIDE + 27))
+        assertEquals(2, m.corners.getInt(8))
+        assertEquals(listOf(2f, 0f, 5f), m.centre.toList())
+        assertEquals(2f, m.radius, 1e-6f)
+    }
+
     @Test fun `measures angles between views`() {
         assertEquals(90.0, ViewDir(0.0, 0.0).angleTo(ViewDir(90.0, 0.0)), 1e-6)
         assertEquals(10.0, ViewDir(0.0, 80.0).angleTo(ViewDir(180.0, 90.0)), 1e-6)
