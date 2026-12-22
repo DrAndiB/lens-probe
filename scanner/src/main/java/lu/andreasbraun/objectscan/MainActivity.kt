@@ -45,10 +45,10 @@ class MainActivity : ComponentActivity() {
         // The app is always dark, so the clock and battery must always be light
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         sound.load(MediaActionSound.SHUTTER_CLICK)
-        // While walking around, eyes are on the object: each picture can be felt and heard.
+        // While walking around, eyes are on the object: each picture can be felt and, unless switched off, heard.
         vm.onTaken = {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            sound.play(MediaActionSound.SHUTTER_CLICK)
+            if (vm.soundOn) sound.play(MediaActionSound.SHUTTER_CLICK)
         }
         setContent {
             MaterialTheme(

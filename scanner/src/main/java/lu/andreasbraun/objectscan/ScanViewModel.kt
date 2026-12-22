@@ -2,6 +2,7 @@ package lu.andreasbraun.objectscan
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraManager
 import android.net.Uri
@@ -45,6 +46,18 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
     var setups by mutableStateOf<List<LensSetup>?>(null)
         private set
     var chosen by mutableStateOf(0)
+
+    private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** Android plays the shutter sound at a fixed volume that an app can't lower, so it's on or off. */
+    var soundOn by mutableStateOf(settings.getBoolean("sound", true))
+        private set
+
+    fun switchSound(on: Boolean) {
+        soundOn = on
+        settings.edit().putBoolean("sound", on).apply()
+    }
+
     var scans by mutableStateOf<List<SavedScan>>(emptyList())
         private set
     var current by mutableStateOf<SavedScan?>(null)

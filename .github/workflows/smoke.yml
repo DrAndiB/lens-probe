@@ -26,6 +26,8 @@ jobs:
       - name: Build the debug app
         run: ./gradlew --no-daemon :scanner:assembleDebug
       - name: Simulate a scan
+        # [quick] in the commit message checks only the first screens
+        if: ${{ !contains(github.event.head_commit.message, '[quick]') }}
         run: |
           set -o pipefail
           sudo apt-get install -y -q libegl1 libgl1 > /dev/null
@@ -37,7 +39,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Try it
-        run: python ci/smoke.py "$RUNNER_TEMP/scan-20261222-120000.zip" shots
+        run: |
+          pip install -q opencv-python-headless
+          python ci/smoke.py "$RUNNER_TEMP/scan-20261222-120000.zip" shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

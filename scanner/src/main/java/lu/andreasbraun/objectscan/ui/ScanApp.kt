@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,6 +23,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import lu.andreasbraun.lensprobe.fmt
@@ -88,6 +91,7 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
             }
         }
     }
+    if (granted) Panel { SoundSwitch(vm.soundOn, vm::switchSound) }
     if (vm.scans.isNotEmpty()) {
         Heading("Saved scans")
         vm.scans.forEach { s ->
@@ -98,6 +102,20 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
                 if (making != null) LinearProgressIndicator(progress = { making.part }, modifier = Modifier.fillMaxWidth())
             }
         }
+    }
+}
+
+@Composable
+private fun SoundSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Body("Shutter sound")
+            Dim(if (on) "Each picture clicks and vibrates." else "Each picture only vibrates.")
+        }
+        Switch(checked = on, onCheckedChange = null)
     }
 }
 

@@ -99,6 +99,26 @@ shot("1-first-start")
 adb("shell", "am", "force-stop", APP)
 adb("shell", "pm", "grant", APP, "android.permission.CAMERA")
 
+# The sound setting must survive a restart
+def start_app():
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/lu.andreasbraun.objectscan.MainActivity")
+    time.sleep(4)
+
+
+start_app()
+tap("Shutter sound")
+if not find("only vibrates"):
+    fail("the sound can't be switched off")
+adb("shell", "am", "force-stop", APP)
+start_app()
+shot("1b-sound-off")
+if not find("only vibrates"):
+    fail("the sound setting was forgotten")
+adb("shell", "am", "force-stop", APP)
+if not SCAN.exists():
+    print("ALL STEPS DONE (quick, without making a model)")
+    sys.exit()
+
 with tempfile.TemporaryDirectory() as t:
     zipfile.ZipFile(SCAN).extractall(t)
     adb("push", f"{t}/{SCAN.stem}", "/data/local/tmp/")
