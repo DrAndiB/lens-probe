@@ -72,7 +72,7 @@ def tap(wanted, scroll=True):
 def fail(why):
     shot("failed")
     print(adb("logcat", "-d", "-b", "crash", check=False)[-6000:])
-    print(adb("logcat", "-d", "-t", "150", check=False)[-9000:])
+    print(adb("logcat", "-d", "-t", "3000", "--pid", adb("shell", "pidof", APP, check=False).strip() or "0", check=False)[-9000:])
     sys.exit("FAILED: " + why)
 
 
@@ -112,7 +112,7 @@ shot("3-scan")
 
 # Stopping must work, and a second start as well. While the progress bar moves, the screen can't be
 # searched for the Stop button, but it always sits in the same place: below the bar.
-stop_button = (190, 1010)
+stop_button = (180, 751)
 tap("Make the model")
 time.sleep(6)
 x, y = stop_button
