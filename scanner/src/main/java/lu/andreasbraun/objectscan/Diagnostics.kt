@@ -107,18 +107,20 @@ class Diagnostics(private val context: Context) {
         for (s in scans) append(s.name).append(": ").append(s.pictures).append(" views, ").append(s.bytes / 1_000_000).append(" MB")
             .append(if (s.hasModel) ", with model" else "").append(lockOf(s.name)?.let { "\n  $it" } ?: "").append('\n')
 
+        append("\nLAST MODEL RUNS\n").append(run.text().ifBlank { "none recorded\n" })
+
         append("\nWHY THE APP CLOSED, latest first\n")
         val all = exits()
+        var traces = 0
         if (all.isEmpty()) append("nothing recorded\n")
         for (e in all) {
             append(stamp(e.timestamp)).append("  ").append(name(e.reason)).append(", status ").append(e.status).append(", importance ").append(e.importance)
                 .append(", memory ").append(e.rss / 1024).append(" MB, ").append(e.description ?: "no description").append('\n')
-            if (e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+            if (e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && traces++ < 3) {
                 val trace = runCatching { e.traceInputStream?.use { it.readBytes() } }.getOrNull()
                 append(trace?.let { runCatching { readTombstone(it) }.getOrNull() }?.ifBlank { null } ?: "  no trace left\n")
             }
         }
         if (crash.exists()) append("\nLAST ERROR IN KOTLIN\n").append(crash.readText())
-        append("\nLAST MODEL RUNS\n").append(run.text().ifBlank { "none recorded\n" })
     }
 }

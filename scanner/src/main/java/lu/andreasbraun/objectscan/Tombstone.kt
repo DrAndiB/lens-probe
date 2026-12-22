@@ -18,7 +18,7 @@ fun readTombstone(data: ByteArray): String = buildString {
     val threads = all.messages(16).mapNotNull { e -> e.message(2)?.let { e.number(1) to it } }
     val main = threads.firstOrNull { it.first == crashed } ?: threads.firstOrNull() ?: return@buildString
     append("thread ").append(main.second.text(2)).append('\n')
-    for ((i, f) in main.second.messages(4).take(40).withIndex()) {
+    for ((i, f) in main.second.messages(4).take(25).withIndex()) {
         append("  #").append(i).append(" 0x").append(java.lang.Long.toHexString(f.number(1))).append(' ')
             .append(f.text(6).substringAfterLast('/')).append(' ').append(f.text(4).take(160)).append('+').append(f.number(5)).append('\n')
     }

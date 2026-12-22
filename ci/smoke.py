@@ -116,7 +116,7 @@ if not find("only vibrates"):
     fail("the sound setting was forgotten")
 
 
-def crash_and_report(name):
+def crash_and_report(name, making=False):
     """Kills the app the way an error in the C++ part would, and checks that it can tell what happened."""
     pid = adb("shell", "pidof", APP).strip()
     adb("shell", f"run-as {APP} kill -11 {pid}")
@@ -131,7 +131,10 @@ def crash_and_report(name):
     time.sleep(3)
     adb("shell", "input", "keyevent", "4")
     time.sleep(2)
-    print(adb("shell", "cat /sdcard/Download/ObjectScan/object-scan-report*.txt")[:9000])
+    text = adb("shell", "cat /sdcard/Download/ObjectScan/object-scan-report*.txt")
+    print(text[:2500], "\n[...]\n", text[text.index("WHY THE APP CLOSED") - 700:][:2500])
+    if making and "searches and" not in text:
+        fail("the report does not show the interrupted model run")
     adb("shell", "rm /sdcard/Download/ObjectScan/object-scan-report*.txt", check=False)
     tap("Dismiss")
     if find("closed unexpectedly"):
@@ -158,7 +161,7 @@ shot("3-scan")
 # A crash in the middle of the work
 tap("Make the model")
 time.sleep(12)
-crash_and_report("3b-crash-while-making")
+crash_and_report("3b-crash-while-making", making=True)
 tap("22.12.2026")
 
 # Stopping must work, and a second start as well. While the progress bar moves, the screen can't be
