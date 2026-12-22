@@ -14,7 +14,7 @@ class ModelProblem(message: String) : Exception(message)
 class ModelStopped : Exception()
 
 /** Turns one saved scan into a model on this phone. [run] blocks for as long as that takes. */
-class ModelMaker(private val folder: File, private val cores: Int, private val freeMegabytes: Long) {
+class ModelMaker(private val folder: File, private val cores: Int, private val freeMegabytes: Long, private val log: RunLog) {
 
     private val guard = Any()
     private var job = 0L
@@ -30,9 +30,13 @@ class ModelMaker(private val folder: File, private val cores: Int, private val f
         val scan = readScan(File(folder, "scan.json").readText())
         val shots = scan.files.size
         if (shots < 8) throw ModelProblem("Only $shots pictures. A scan needs at least 8, better 40.")
+        val atOnce = ((freeMegabytes - 700) / 150).toInt().coerceIn(1, 4)
+        // Searching a picture for points takes about 200 MB
+        val searches = ((freeMegabytes - 500) / 250).toInt().coerceIn(1, minOf(4, cores))
+        log.line("$shots pictures, $cores cores, $freeMegabytes MB free, $searches searches and $atOnce stereo pairs at a time")
         val created = Native.create(
             scan.lens, shots, scan.rotations, scan.ring, scan.distanceMm, scan.positionKnown, scan.straightened,
-            workers = maxOf(1, cores - 1), atOnce = ((freeMegabytes - 700) / 260).toInt().coerceIn(1, 4),
+            workers = maxOf(1, cores - 1), atOnce = atOnce,
             size = 700, partners = 3, cubes = 260,
         )
         check(created != 0L) { "The scan description is damaged." }
@@ -40,19 +44,22 @@ class ModelMaker(private val folder: File, private val cores: Int, private val f
             job = created
             if (stopped) Native.cancel(job)
         }
+        Native.log(job, log.file.path)
         try {
             // Half size is plenty for finding out where the pictures were taken
             val reduce = if (scan.pictureWidth > 3000) 2 else 1
             val all = (0 until shots).flatMap { listOf(0 to it, 1 to it) }
-            each(all, minOf(4, cores), { progress("Looking for matching points", 0.18f * it) }) { (lens, shot) ->
+            each(all, searches, { progress("Looking for matching points", 0.18f * it) }) { (lens, shot) ->
                 withPicture(if (lens == 0) "detail" else "wide", scan.files[shot], reduce) { Native.features(job, lens, shot, it) }
             }
             watch({ progress("Working out where each picture was taken", 0.18f + 0.32f * it) }) { Native.solve(job) }
-            each((0 until shots).filter { Native.placed(job, it) }, minOf(3, cores), { progress("Cutting out the object", 0.5f + 0.05f * it) }) { shot ->
+            log.line("cutting out the object")
+            each((0 until shots).filter { Native.placed(job, it) }, minOf(3, searches), { progress("Cutting out the object", 0.5f + 0.05f * it) }) { shot ->
                 withPicture("detail", scan.files[shot], 1) { Native.crop(job, shot, it) }
             }
             watch({ progress("Measuring the surface", 0.55f + 0.44f * it) }) { Native.surface(job) }
             progress("Saving", 0.99f)
+            log.line("saving")
             if (Native.save(job, stl.path, ply.path) != Native.OK) throw ModelProblem("The model could not be saved. Is the storage full?")
             val n = Native.numbers(job)
             return ModelInfo(

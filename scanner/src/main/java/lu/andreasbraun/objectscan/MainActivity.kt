@@ -2,6 +2,7 @@ package lu.andreasbraun.objectscan
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaActionSound
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
                     allowLabel = if (blocked) "Open app settings" else "Allow camera",
                     onAllow = { if (blocked) openAppSettings() else askPermission.launch(Manifest.permission.CAMERA) },
                     onShare = ::share,
+                    onReport = { copy -> vm.report { text, file -> if (copy) copy(text) else share(file) } },
                 )
             }
         }
@@ -102,6 +104,10 @@ class MainActivity : ComponentActivity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uri)
         startActivity(Intent.createChooser(send, "Send the scan"))
+    }
+
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Object Scan report", text))
     }
 
     private fun openAppSettings() {

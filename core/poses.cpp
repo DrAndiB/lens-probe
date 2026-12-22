@@ -64,7 +64,8 @@ void verify(Link& l, const std::vector<std::vector<V3>>& rays, const M3& guess, 
         if (c > best) {
             best = c; bestR = R; bestT = t;
             double p = std::pow((double)c / n, 5);
-            need = std::min(400, (int)(std::log(1e-4) / std::log(std::max(1e-12, 1 - std::min(p, 1 - 1e-9)))) + 10);
+            // Limit it before it becomes a whole number: few hits ask for billions of tries
+            need = (int)std::min(400., std::log(1e-4) / std::log(std::max(1e-12, 1 - std::clamp(p, 1e-9, 1 - 1e-9))) + 10);
         }
     }
     if (best < 20) return;

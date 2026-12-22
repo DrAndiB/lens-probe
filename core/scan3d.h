@@ -29,6 +29,8 @@ typedef struct {
 /// `rotations`: x y z w per shot, device to world
 s3d_job* s3d_new(const s3d_config* c, const double* rotations);
 void s3d_free(s3d_job* j);
+/// Appends every step to this file at once, so that it survives a crash. Call it before anything else.
+void s3d_log(s3d_job* j, const char* path);
 /// `pixels`: 1, 3 or 4 bytes per pixel, red first. The picture may be a reduced copy of the saved one.
 int s3d_features(s3d_job* j, int lens, int shot, const unsigned char* pixels, int w, int h, int channels, int stride);
 int s3d_solve(s3d_job* j);

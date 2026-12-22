@@ -99,12 +99,12 @@ shot("1-first-start")
 adb("shell", "am", "force-stop", APP)
 adb("shell", "pm", "grant", APP, "android.permission.CAMERA")
 
-# The sound setting must survive a restart
 def start_app():
     adb("shell", "am", "start", "-W", "-n", f"{APP}/lu.andreasbraun.objectscan.MainActivity")
     time.sleep(4)
 
 
+# The sound setting must survive a restart
 start_app()
 tap("Shutter sound")
 if not find("only vibrates"):
@@ -114,6 +114,31 @@ start_app()
 shot("1b-sound-off")
 if not find("only vibrates"):
     fail("the sound setting was forgotten")
+
+
+def crash_and_report(name):
+    """Kills the app the way an error in the C++ part would, and checks that it can tell what happened."""
+    pid = adb("shell", "pidof", APP).strip()
+    adb("shell", f"run-as {APP} kill -11 {pid}")
+    time.sleep(8)
+    if adb("shell", "pidof", APP, check=False).strip() == pid:
+        fail("the app survived the crash test")
+    start_app()
+    shot(name)
+    if not find("closed unexpectedly"):
+        fail(f"the crash was not noticed: {[t for t, _ in texts()]}")
+    tap("Share report")
+    time.sleep(3)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(2)
+    print(adb("shell", "cat /sdcard/Download/ObjectScan/object-scan-report*.txt")[:9000])
+    adb("shell", "rm /sdcard/Download/ObjectScan/object-scan-report*.txt", check=False)
+    tap("Dismiss")
+    if find("closed unexpectedly"):
+        fail("the notice does not go away")
+
+
+crash_and_report("1c-after-crash")
 adb("shell", "am", "force-stop", APP)
 if not SCAN.exists():
     print("ALL STEPS DONE (quick, without making a model)")
@@ -129,6 +154,12 @@ time.sleep(4)
 shot("2-home")
 tap("22.12.2026")
 shot("3-scan")
+
+# A crash in the middle of the work
+tap("Make the model")
+time.sleep(12)
+crash_and_report("3b-crash-while-making")
+tap("22.12.2026")
 
 # Stopping must work, and a second start as well. While the progress bar moves, the screen can't be
 # searched for the Stop button, but it always sits in the same place: below the bar.

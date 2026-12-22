@@ -33,6 +33,11 @@ JNIEXPORT jlong JNICALL Java_lu_andreasbraun_objectscan_Native_create(
     return reinterpret_cast<jlong>(s3d_new(&c, q.data()));
 }
 JNIEXPORT void JNICALL Java_lu_andreasbraun_objectscan_Native_free(JNIEnv*, jobject, jlong h) { s3d_free(JOB(h)); }
+JNIEXPORT void JNICALL Java_lu_andreasbraun_objectscan_Native_log(JNIEnv* env, jobject, jlong h, jstring path) {
+    const char* p = env->GetStringUTFChars(path, nullptr);
+    s3d_log(JOB(h), p);
+    env->ReleaseStringUTFChars(path, p);
+}
 JNIEXPORT void JNICALL Java_lu_andreasbraun_objectscan_Native_cancel(JNIEnv*, jobject, jlong h) { s3d_cancel(JOB(h)); }
 JNIEXPORT jdouble JNICALL Java_lu_andreasbraun_objectscan_Native_progress(JNIEnv*, jobject, jlong h) { return s3d_progress(JOB(h)); }
 JNIEXPORT jstring JNICALL Java_lu_andreasbraun_objectscan_Native_text(JNIEnv* env, jobject, jlong h) { return env->NewStringUTF(s3d_text(JOB(h))); }

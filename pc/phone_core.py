@@ -7,6 +7,7 @@ Needs g++. Uses the same C++ code as the app, so results match what the phone wo
 import argparse
 import ctypes as C
 import json
+import resource
 import subprocess
 import sys
 import time
@@ -81,7 +82,10 @@ def main():
             r = np.array([w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2])
             rot[i] = r / np.linalg.norm(r)
         c.distance_mm *= 0.7
+    lib.s3d_log.argtypes = [C.c_void_p, C.c_char_p]
     job = lib.s3d_new(C.byref(c), rot.ctypes.data)
+    (a.out / "log.txt").unlink(missing_ok=True)
+    lib.s3d_log(job, str(a.out / "log.txt").encode())
     t0 = time.time()
 
     def step(name, code):
@@ -126,6 +130,7 @@ def main():
     n = np.zeros(11)
     lib.s3d_numbers(job, n.ctypes.data)
     print(f"{n[0]:.1f} x {n[1]:.1f} x {n[2]:.1f} mm, {n[4]:.0f} triangles, cubes of {n[5]:.2f} mm\n{lib.s3d_text(job).decode()}")
+    print(f"Most memory used: {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f} MB")
     lib.s3d_free(job)
 
 

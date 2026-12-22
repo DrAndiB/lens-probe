@@ -252,6 +252,25 @@ class ObjectScanTest {
         assertEquals(2f, m.radius, 1e-6f)
     }
 
+    @Test fun `reads Android's record of a crash`() {
+        fun varint(v: Long): ByteArray { var x = v; val o = java.io.ByteArrayOutputStream(); while (x and 0x7FL.inv() != 0L) { o.write((x and 0x7F or 0x80).toInt()); x = x ushr 7 }; o.write(x.toInt()); return o.toByteArray() }
+        fun num(f: Int, v: Long) = varint(f * 8L) + varint(v)
+        fun block(f: Int, b: ByteArray) = varint(f * 8L + 2) + varint(b.size.toLong()) + b
+        fun text(f: Int, s: String) = block(f, s.toByteArray())
+        val frame = num(1, 0x1a2b) + num(2, 0x7000001a2bL) + text(4, "s3d::match(int)") + num(5, 44) + text(6, "/data/app/x/lib/arm64/libobjectscan.so")
+        val wrong = num(1, 7) + block(2, num(1, 7) + text(2, "main"))
+        val right = num(1, 4242) + block(2, num(1, 4242) + text(2, "object-scan-mod") + block(4, frame))
+        val all = num(5, 4200) + num(6, 4242) + block(10, num(1, 11) + text(2, "SIGSEGV") + text(4, "SEGV_MAPERR") + num(8, 1) + num(9, 0x10)) +
+            text(14, "it broke") + block(16, wrong) + block(16, right)
+        val got = readTombstone(all)
+        assertTrue(got, got.contains("signal 11 SIGSEGV, SEGV_MAPERR, address 0x10"))
+        assertTrue(got, got.contains("message: it broke"))
+        assertTrue(got, got.contains("thread object-scan-mod"))
+        assertTrue(got, got.contains("#0 0x1a2b libobjectscan.so s3d::match(int)+44"))
+        // Damaged records must not cause a second crash
+        for (cut in all.indices) readTombstone(all.copyOf(cut))
+    }
+
     @Test fun `measures angles between views`() {
         assertEquals(90.0, ViewDir(0.0, 0.0).angleTo(ViewDir(90.0, 0.0)), 1e-6)
         assertEquals(10.0, ViewDir(0.0, 80.0).angleTo(ViewDir(180.0, 90.0)), 1e-6)

@@ -36,6 +36,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
     private val manager = app.getSystemService(CameraManager::class.java)
     private val store = ScanStore(app)
     private val orientation = Orientation(app)
+    private val diagnostics = Diagnostics(app).also { it.watch() }
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
 
@@ -99,8 +100,31 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
     private var lastFocus = Focus(0.0, 0.0)
     private val saving = AtomicInteger()
 
+    /** Not null if the app was closed unexpectedly and the person hasn't dealt with that yet. */
+    var closed by mutableStateOf<Closed?>(null)
+        private set
+
+    fun forgetClosed() {
+        closed?.let { settings.edit().putLong("closed", it.time).apply() }
+        closed = null
+    }
+
+    /** Collects the report and hands it over as text and as a file. */
+    fun report(use: (text: String, file: Uri) -> Unit) = worker.execute {
+        val result = runCatching {
+            val text = diagnostics.report(store.list(), store::lock)
+            text to store.exportReport(text)
+        }
+        main.post { result.onSuccess { use(it.first, it.second) }.onFailure { message = "No report: ${it.message ?: it.javaClass.simpleName}" } }
+    }
+
     init {
         refresh()
+        val known = settings.getLong("closed", 0)
+        worker.execute {
+            val c = runCatching { diagnostics.lastClosed(known) }.getOrNull()
+            main.post { closed = c }
+        }
     }
 
     private fun refresh() = worker.execute {
@@ -290,15 +314,24 @@ class ScanViewModel(app: Application) : AndroidViewModel(app), ScanCamera.Listen
         if (making != null) return
         val memory = ActivityManager.MemoryInfo()
         getApplication<Application>().getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-        val m = ModelMaker(store.folder(s.name), Runtime.getRuntime().availableProcessors(), memory.availMem / 1_000_000)
+        val m = ModelMaker(store.folder(s.name), Runtime.getRuntime().availableProcessors(), memory.availMem / 1_000_000, diagnostics.run)
         maker = m
         message = null
         making = Making(s.name, "Starting", 0f)
         thread(name = "object-scan-model") {
             val result = runCatching {
+                diagnostics.run.start(s.name)
                 val (stl, ply) = store.modelFiles(s.name)
                 m.run(stl, ply) { label, part -> main.post { if (maker === m) making = Making(s.name, label, part) } }
                     .also { store.saveModel(s.name, it) }
+            }
+            runCatching {
+                diagnostics.run.line(
+                    RunLog.END + result.fold(
+                        { " model finished" },
+                        { if (it is ModelStopped) " stopped by hand" else if (it is ModelProblem) " ${it.message}" else " " + it.stackTraceToString().take(6_000) },
+                    ),
+                )
             }
             val info = store.info(s.name)
             main.post {

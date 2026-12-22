@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import lu.andreasbraun.lensprobe.Px
+import org.json.JSONObject
 import java.io.File
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -72,6 +73,11 @@ class ScanStore(private val context: Context) {
         if (!info.exists() || !ply.exists()) return null
         return ModelInfo.fromJson(info.readText()) to ply.inputStream().buffered(1 shl 16).use(::readPly)
     }
+
+    /** Focus and exposure settings of a scan, for the report. */
+    fun lock(name: String): String? = runCatching { JSONObject(File(root, "$name/scan.json").readText()).getJSONObject("lock").toString() }.getOrNull()
+
+    fun exportReport(text: String): Uri = toDownloads("object-scan-report.txt", "text/plain") { it.write(text.toByteArray()) }
 
     fun modelFiles(name: String) = File(root, "$name/$MODEL.stl") to File(root, "$name/$MODEL.ply")
 

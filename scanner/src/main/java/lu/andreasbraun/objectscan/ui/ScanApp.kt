@@ -44,15 +44,18 @@ import lu.andreasbraun.objectscan.ModelMesh
 import lu.andreasbraun.objectscan.Page
 import lu.andreasbraun.objectscan.SavedScan
 import lu.andreasbraun.objectscan.ScanViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
-fun ScanApp(vm: ScanViewModel, granted: Boolean, allowLabel: String, onAllow: () -> Unit, onShare: (Uri) -> Unit) {
+fun ScanApp(vm: ScanViewModel, granted: Boolean, allowLabel: String, onAllow: () -> Unit, onShare: (Uri) -> Unit, onReport: (copy: Boolean) -> Unit) {
     BackHandler(enabled = vm.page != Page.HOME) { if (vm.page == Page.CAPTURE) vm.finish() else vm.home() }
     val scan = vm.current
     when {
         vm.page == Page.CAPTURE -> CaptureScreen(vm)
         vm.page == Page.SCAN && scan != null -> ScanScreen(vm, scan, onShare)
-        else -> HomeScreen(vm, granted, allowLabel, onAllow)
+        else -> HomeScreen(vm, granted, allowLabel, onAllow, onReport)
     }
 }
 
@@ -70,9 +73,21 @@ private fun Screen(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, onAllow: () -> Unit) = Screen {
+private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, onAllow: () -> Unit, onReport: (copy: Boolean) -> Unit) = Screen {
     Title("Object Scan")
     vm.message?.let { Warning(it) }
+    vm.closed?.let { c ->
+        Panel {
+            Warning("The app closed unexpectedly on ${SimpleDateFormat("dd.MM. 'at' HH:mm", Locale.ROOT).format(Date(c.time))}.")
+            Body(c.plain + " Your scans are still here.")
+            Dim("The report says what happened. It holds technical details about the phone and the scans, but no pictures.")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { onReport(false) }) { Text("Share report") }
+                OutlinedButton(onClick = { onReport(true) }) { Text("Copy report") }
+            }
+            TextButton(onClick = { vm.forgetClosed() }) { Text("Dismiss") }
+        }
+    }
     val setups = vm.setups
     when {
         !granted -> Panel {
@@ -103,6 +118,7 @@ private fun HomeScreen(vm: ScanViewModel, granted: Boolean, allowLabel: String, 
             }
         }
     }
+    if (vm.closed == null) TextButton(onClick = { onReport(false) }) { Text("Share a problem report") }
 }
 
 @Composable
@@ -217,7 +233,7 @@ private fun ModelPanel(info: ModelInfo, mesh: ModelMesh, onShare: (String) -> Un
         OutlinedButton(onClick = { onShare("ply") }) { Text("Share with colours") }
         Dim("The printing file (STL) is closed: parts that no picture shows are filled in. The coloured file (PLY) keeps the gaps.")
         if (details) {
-            Dim("Made in ${info.seconds / 60}:${"%02d".format(java.util.Locale.ROOT, info.seconds % 60)} minutes. ${info.triangles} triangles, ${info.cubeMm.fmt(2)} mm grid.")
+            Dim("Made in ${info.seconds / 60}:${"%02d".format(Locale.ROOT, info.seconds % 60)} minutes. ${info.triangles} triangles, ${info.cubeMm.fmt(2)} mm grid.")
             info.notes.forEach { Dim(it) }
         }
         TextButton(onClick = { details = !details }) { Text(if (details) "Hide details" else "Details") }

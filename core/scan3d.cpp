@@ -1,6 +1,12 @@
 #include "scan3d.h"
+#include <chrono>
 #include <cstdio>
 #include <memory>
+#include <mutex>
+#include <unistd.h>
+#ifdef __ANDROID__
+#include <malloc.h>
+#endif
 #include "poses.h"
 #include "surface.h"
 using namespace s3d;
@@ -16,6 +22,25 @@ struct s3d_job {
     Mesh mesh; double dims[3] = {}, cube = 0, spread = 0; int placed = 0, placedWide = 0; bool patchy = false;
     std::vector<std::string> notes; std::string text;
     std::atomic<bool> stop{false}; std::atomic<double> progress{0};
+    std::string logFile; std::mutex logGuard; std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+    /// One line in the log, with the time and the memory at that moment
+    void say(const std::string& what) {
+        if (logFile.empty()) return;
+        std::lock_guard<std::mutex> l(logGuard);
+        long pages = 0, dummy = 0, left = 0; char line[200];
+        if (FILE* f = fopen("/proc/self/statm", "r")) { if (fscanf(f, "%ld %ld", &dummy, &pages) != 2) pages = 0; fclose(f); }
+        if (FILE* f = fopen("/proc/meminfo", "r")) { while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %ld", &left) == 1) break; fclose(f); }
+        if (FILE* f = fopen(logFile.c_str(), "a")) {
+            fprintf(f, "%6.1f s  %s  [app %ld MB, free %ld MB]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), what.c_str(), (long)(pages * (sysconf(_SC_PAGESIZE) / 1024.) / 1024), left / 1024);
+            fclose(f);
+        }
+    }
+    /// Gives memory that is no longer used back to the phone
+    static void tidy() {
+#if defined(__ANDROID__) && defined(M_PURGE)
+        mallopt(M_PURGE, 0);
+#endif
+    }
     int workers() const { return std::max(1, c.workers); }
     void tick(double p) { progress = p; if (stop) throw Stopped{}; }
     View view(int i) const { return {scene.cams[i], scene.lens[0], &crops[i]}; }
@@ -25,8 +50,8 @@ static std::string f(const char* fmt, double a, double b = 0, double c = 0) { ch
 
 template <class F> static int guarded(s3d_job* j, F run) {
     try { run(); return S3D_OK; }
-    catch (Stopped&) { return S3D_STOPPED; }
-    catch (Problem& p) { j->text = p.text; return S3D_PROBLEM; }
+    catch (Stopped&) { j->say("stopped"); return S3D_STOPPED; }
+    catch (Problem& p) { j->say("PROBLEM: " + p.text); j->text = p.text; return S3D_PROBLEM; }
     catch (std::bad_alloc&) { j->text = "Not enough memory. Close other apps and try again, or use the PC."; return S3D_PROBLEM; }
     catch (std::exception& e) { j->text = std::string("Internal error: ") + e.what(); return S3D_PROBLEM; }
 }
@@ -46,7 +71,8 @@ s3d_job* s3d_new(const s3d_config* c, const double* q) {
     j->crops.resize(c->shots);
     return j;
 }
-void s3d_free(s3d_job* j) { delete j; }
+void s3d_free(s3d_job* j) { delete j; s3d_job::tidy(); }
+void s3d_log(s3d_job* j, const char* path) { j->logFile = path; }
 
 int s3d_features(s3d_job* j, int lens, int shot, const unsigned char* p, int w, int h, int ch, int stride) {
     return guarded(j, [&] {
@@ -55,6 +81,7 @@ int s3d_features(s3d_job* j, int lens, int shot, const unsigned char* p, int w, 
         for (int y = 0; y < h; y++) { const uint8_t* s = p + (size_t)y * stride; float* o = &g[(size_t)y * w]; for (int x = 0; x < w; x++) o[x] = ch == 1 ? s[x] : 0.299f * s[x * ch] + 0.587f * s[x * ch + 1] + 0.114f * s[x * ch + 2]; }
         j->features[lens * j->c.shots + shot] = findFeatures(g, w, h, lens == 0 ? 4000 : 3000);
         if (lens == 0) j->px = (double)j->lens[0].w / w;
+        j->say(f("points: lens %.0f picture %.0f has ", lens, shot) + std::to_string(j->features[lens * j->c.shots + shot].size()));
     });
 }
 
@@ -141,7 +168,10 @@ int s3d_solve(s3d_job* j) {
         const int n = j->c.shots, W = j->workers();
         j->progress = 0;
         Lens lens[2] = {j->lens[0], j->lens[1]};
+        s3d_job::tidy();
+        j->say(f("solve: %.0f pictures, %.0f cores", n, W));
         double zoom = zoomOfWide(j->features, lens, W);
+        j->say(f("ultrawide zoom %.3f", zoom));
         if (zoom > 0 && std::abs(zoom - 1) > 0.12) {
             // A crop around the middle zooms the picture. The distortion counts in angles and stays the same.
             Lens& l = lens[1]; double mx = l.w / 2., my = l.h / 2.;
@@ -153,6 +183,8 @@ int s3d_solve(s3d_job* j) {
         double distance = j->c.distance_mm > 50 ? j->c.distance_mm : 300;
         std::vector<std::string> log;
         Scene s = solvePoses(j->features, lens, prior, distance, j->px, W, [&](double p) { j->tick(0.8 * p); }, log);
+        for (auto& t : log) j->say(t);
+        j->say(f("positions: error %.3f px, %.0f points, %.0f sightings", s.error, (double)s.pts.size(), (double)s.obs.size()));
         for (int i = 0; i < 2 * n; i++) (i < n ? j->placed : j->placedWide) += s.placed[i];
         if (j->placed < 8) throw Problem{f("Only %.0f of %.0f pictures could be placed. More pattern around the object or more pictures would help.", j->placed, n)};
 
@@ -185,9 +217,12 @@ int s3d_solve(s3d_job* j) {
         for (auto& p : s.pts) p = p * j->scale;
         j->scene = std::move(s);
         j->features.clear(); j->features.shrink_to_fit();
+        for (auto& t : j->notes) j->say(t);
         sphere(j);
         findTable(j);
+        j->say(f("circle radius %.1f, table %.0f", j->radius, j->table));
         if (j->table) tighten(j); else j->notes.push_back("No table was found, so its surface may still be part of the model.");
+        { std::vector<double> d; for (int i = 0; i < n; i++) if (j->scene.placed[i]) d.push_back(norm(j->scene.cams[i].C - j->centre)); std::sort(d.begin(), d.end()); j->say(f("object radius %.1f, ", j->radius) + f("camera distance %.1f to %.1f to %.1f", d[0], d[d.size() / 2], d.back())); }
         j->tick(1);
     });
 }
@@ -242,7 +277,8 @@ int s3d_surface(s3d_job* j) {
         std::vector<std::pair<int, int>> todo;
         for (int i = 0; i < j->c.shots; i++) if (!j->crops[i].rgb.empty()) for (int k : partners(j, i)) todo.push_back({i, k});
         auto volume = std::make_unique<Volume>(j->centre, j->radius, j->c.cubes, j->table ? &j->tableN : nullptr, j->tableD);
-        // Every pair needs a few hundred MB, so run only some of them at a time
+        j->say(f("surface: %.0f pairs, %.0f at a time", (double)todo.size(), std::max(1, std::min(j->workers(), j->c.at_once))));
+        // Every pair needs around 100 MB, so run only some of them at a time
         const int W = j->workers(), at = std::max(1, std::min(W, j->c.at_once));
         int used = 0;
         for (size_t s = 0; s < todo.size(); s += at) {
@@ -250,11 +286,14 @@ int s3d_surface(s3d_job* j) {
             parallel((int)d.size(), at, [&](int i, int) { if (!j->stop) d[i] = stereo(j->view(todo[s + i].first), j->view(todo[s + i].second), j->centre, j->radius, j->c.size); });
             j->tick(0.9 * s / todo.size());
             for (auto& x : d) if (x.filled > 0.02) { volume->add(x, W); used++; }
+            { int steps = 0; double full = 0; for (auto& x : d) { steps = std::max(steps, x.steps); full += x.filled / d.size(); } j->say(f("pairs from %.0f: up to %.0f steps, ", (double)s, steps) + f("%.0f %% filled", full * 100)); }
         }
         if (!used) throw Problem{"No depth could be measured. The pictures are probably too far apart or the object has no pattern."};
         j->crops.clear();
         j->tick(0.9);
+        j->say(f("depth finished, %.0f pairs used", used));
         Mesh m = volume->extract(3);
+        j->say(f("surface: %.0f points", m.points()));
         j->cube = volume->cube();
         volume.reset();
         // Table at height zero, z up
@@ -286,6 +325,7 @@ int s3d_surface(s3d_job* j) {
         j->dims[2] = j->table ? zMax : zMax - zMin;
         j->notes.push_back(f("Surface from %.0f stereo pairs.", used));
         j->mesh = std::move(m);
+        j->say(f("model: %.1f x %.1f x %.1f", j->dims[0], j->dims[1], j->dims[2]));
         j->tick(1);
     });
 }

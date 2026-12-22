@@ -75,16 +75,19 @@ def main():
     a.add_argument("out", type=Path)
     a.add_argument("--scale", type=float, default=0.5, help="size of the pictures compared with the phone's")
     a.add_argument("--shots", type=int, default=56)
+    a.add_argument("--object", type=float, default=1.0, help="size of the object, 2 fills the circle on the screen")
+    a.add_argument("--wobble", type=float, default=0.03, help="how much the distance changes between pictures")
     a.add_argument("--hard", action="store_true", help="weak pattern on the object, soft and noisy pictures, cropped ultrawide")
     a = a.parse_args()
     rnd = np.random.default_rng(3)
     obj = make_object()
+    obj.scale(a.object, np.zeros(3))
     o3d.io.write_triangle_mesh(str(a.out.with_name(a.out.stem + "-truth.ply")), obj)
     scene = o3d.t.geometry.RaycastingScene()
     scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(obj))
     w, h = int(4080 * a.scale), int(3060 * a.scale)
     dirs = {k: rays(l, w, h, a.scale) for k, l in (("detail", DETAIL), ("wide", WIDE))}
-    target = np.array([0, 0, 24.0])
+    target = np.array([0, 0, 24.0 * a.object])
     light = np.array([0.35, 0.25, 0.9]) / np.linalg.norm([0.35, 0.25, 0.9])
     # The dome of the app: 24, 20, 11 and 1 views
     spots = [((i + .5) * 360 / n, e) for n, e in ((24, 13), (20, 39), (11, 63), (1, 88)) for i in range(n)][: a.shots]
@@ -97,7 +100,7 @@ def main():
             x = np.cross([0, 0, 1], back)
             x /= np.linalg.norm(x)
             R = np.stack([x, np.cross(back, x), back], 1) @ cv2.Rodrigues(rnd.normal(0, 0.025, 3))[0]
-            eye = target + R[:, 2] * 300 * rnd.normal(1, 0.03) + rnd.normal(0, 3, 3)
+            eye = target + R[:, 2] * 300 * rnd.normal(1, a.wobble) + rnd.normal(0, 3, 3)
             for key, lens in (("detail", DETAIL), ("wide", WIDE)):
                 cam = R @ quat(lens["rotation_xyzw"]).T  # camera to world
                 c = (eye + R @ np.array(lens["position_m"]) * 1000).astype(np.float32)

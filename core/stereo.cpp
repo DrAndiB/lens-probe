@@ -53,39 +53,54 @@ std::vector<uint64_t> census(const std::vector<float>& g, int w, int h) {
 
 /**
  * Finds for every pixel of `a` how far it has moved in `b`, by weighing likeness against smoothness
- * along eight directions (semi-global matching, Hirschmueller 2008). NAN where unsure.
+ * along eight directions (semi-global matching, Hirschmueller 2008). NAN where unsure. Tries D steps
+ * from `lo`, or from a different start for every pixel, which needs far less memory.
  */
-std::vector<float> match(const std::vector<float>& ga, const std::vector<float>& gb, int w, int h, int lo, int D) {
+std::vector<float> match(const std::vector<float>& ga, const std::vector<float>& gb, int w, int h, int lo, int D, const std::vector<int>* starts = nullptr) {
     const int P1 = 7, P2 = 90;
     auto ca = census(ga, w, h), cb = census(gb, w, h);
     const size_t row = (size_t)w * D;
+    auto from = [&](int x, int y) { return starts ? (*starts)[(size_t)y * w + x] : lo; };
     std::vector<uint8_t> C(row * h);
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
         uint8_t* c = &C[y * row + (size_t)x * D];
         const uint64_t v = ca[(size_t)y * w + x];
         const uint64_t* q = &cb[(size_t)y * w];
-        for (int d = 0; d < D; d++) { int t = x - lo - d; c[d] = t >= 4 && t < w - 4 && v ? (uint8_t)__builtin_popcountll(v ^ q[t]) : 40; }
+        const int first = x - from(x, y);
+        for (int d = 0; d < D; d++) { int t = first - d; c[d] = t >= 4 && t < w - 4 && v ? (uint8_t)__builtin_popcountll(v ^ q[t]) : 40; }
     }
     std::vector<uint16_t> S(row * h, 0);
-    const int E = D + 2;  // one extra on each side
+    const int E = 3 * D;  // room on both sides, because neighbours can start at different steps
+    std::vector<uint16_t> blank(E, 10000);
+    std::fill(blank.begin() + D, blank.begin() + 2 * D, 0);
     for (int pass = 0; pass < 2; pass++) {
         // Along the row, and from the three neighbours in the row before
-        std::vector<uint16_t> prev[3], cur[3], line(E * 2, 0);
-        for (int k = 0; k < 3; k++) { prev[k].assign((size_t)(w + 2) * E, 0); cur[k] = prev[k]; }
+        std::vector<uint16_t> prev[3], cur[3], line(E * 2);
         std::vector<uint16_t> pm[3], cm[3];
-        for (int k = 0; k < 3; k++) { pm[k].assign(w + 2, 0); cm[k] = pm[k]; }
+        for (int k = 0; k < 3; k++) {
+            prev[k].resize((size_t)(w + 2) * E);
+            for (int x = 0; x < w + 2; x++) std::copy(blank.begin(), blank.end(), prev[k].begin() + (size_t)x * E);
+            cur[k] = prev[k];
+            pm[k].assign(w + 2, 0); cm[k] = pm[k];
+        }
         for (int yy = 0; yy < h; yy++) {
-            int y = pass ? h - 1 - yy : yy;
+            const int y = pass ? h - 1 - yy : yy, before = pass ? y + 1 : y - 1;
             uint16_t lm = 0;
-            std::fill(line.begin(), line.end(), 0);
+            std::copy(blank.begin(), blank.end(), line.begin()); std::copy(blank.begin(), blank.end(), line.begin() + E);
             int side = 0;
             for (int xx = 0; xx < w; xx++) {
-                int x = pass ? w - 1 - xx : xx;
+                const int x = pass ? w - 1 - xx : xx, mine = from(x, y);
                 const uint8_t* c = &C[y * row + (size_t)x * D];
                 uint16_t* s = &S[y * row + (size_t)x * D];
-                auto step = [&](const uint16_t* L, uint16_t m, uint16_t* o) {
-                    uint16_t best = 65535, far = m + P2;
-                    L++; o++;
+                auto step = [&](const uint16_t* L, uint16_t m, uint16_t* o, int shift) {
+                    uint16_t best = 65535;
+                    const uint16_t far = m + P2;
+                    o += D;
+                    if (shift <= -D || shift >= D) {  // nothing in common
+                        for (int d = 0; d < D; d++) { uint16_t a = (uint16_t)(P2 + c[d]); o[d] = a; s[d] += a; best = best < a ? best : a; }
+                        return best;
+                    }
+                    L += D + shift;
                     for (int d = 0; d < D; d++) {
                         uint16_t a = L[d], b = L[d - 1] + P1, e = L[d + 1] + P1;
                         a = a < b ? a : b; a = a < e ? a : e; a = a < far ? a : far;
@@ -93,12 +108,16 @@ std::vector<float> match(const std::vector<float>& ga, const std::vector<float>&
                         o[d] = a; s[d] += a;
                         best = best < a ? best : a;
                     }
-                    o[-1] = o[D] = 10000;
                     return best;
                 };
-                lm = step(&line[side * E], lm, &line[(1 - side) * E]);
+                const int bx = pass ? x + 1 : x - 1;
+                lm = step(&line[side * E], lm, &line[(1 - side) * E], bx >= 0 && bx < w ? mine - from(bx, y) : 0);
                 side = 1 - side;
-                for (int k = 0; k < 3; k++) { int from = x + 1 + (k - 1); cm[k][x + 1] = step(&prev[k][(size_t)from * E], pm[k][from], &cur[k][(size_t)(x + 1) * E]); }
+                for (int k = 0; k < 3; k++) {
+                    const int px = x + k - 1;
+                    const int shift = px >= 0 && px < w && before >= 0 && before < h ? mine - from(px, before) : 0;
+                    cm[k][x + 1] = step(&prev[k][(size_t)(px + 1) * E], pm[k][px + 1], &cur[k][(size_t)(x + 1) * E], shift);
+                }
             }
             for (int k = 0; k < 3; k++) { std::swap(prev[k], cur[k]); std::swap(pm[k], cm[k]); }
         }
@@ -107,26 +126,41 @@ std::vector<float> match(const std::vector<float>& ga, const std::vector<float>&
     std::vector<int> back(w), backCost(w), best(w);
     for (int y = 0; y < h; y++) {
         std::fill(backCost.begin(), backCost.end(), 1 << 30);
-        std::fill(back.begin(), back.end(), -1000);
+        std::fill(back.begin(), back.end(), -100000);
         for (int x = 0; x < w; x++) {
             const uint16_t* s = &S[y * row + (size_t)x * D];
             int m = 0;
             for (int d = 1; d < D; d++) if (s[d] < s[m]) m = d;
             best[x] = m;
-            for (int d = 0; d < D; d++) { int t = x - lo - d; if (t >= 0 && t < w && s[d] < backCost[t]) { backCost[t] = s[d]; back[t] = d; } }
+            const int f = from(x, y);
+            for (int d = 0; d < D; d++) { int t = x - f - d; if (t >= 0 && t < w && s[d] < backCost[t]) { backCost[t] = s[d]; back[t] = f + d; } }
         }
         for (int x = 4; x < w - 4; x++) {
-            int m = best[x], t = x - lo - m;
-            if (m < 1 || m >= D - 1 || t < 4 || t >= w - 4 || std::abs(back[t] - m) > 1 || !ca[(size_t)y * w + x]) continue;
+            int m = best[x], f = from(x, y), t = x - f - m;
+            if (m < 1 || m >= D - 1 || t < 4 || t >= w - 4 || std::abs(back[t] - f - m) > 1 || !ca[(size_t)y * w + x]) continue;
             const uint16_t* s = &S[y * row + (size_t)x * D];
             int second = 65535;
             for (int d = 0; d < D; d++) if (std::abs(d - m) > 2) second = std::min(second, (int)s[d]);
             if (second < s[m] * 1.03f) continue;
             float l = s[m - 1], r = s[m + 1], q = l + r - 2.f * s[m];
-            out[(size_t)y * w + x] = lo + m + (q > 0 ? 0.5f * (l - r) / q : 0);
+            out[(size_t)y * w + x] = f + m + (q > 0 ? 0.5f * (l - r) / q : 0);
         }
     }
     return out;
+}
+
+/// Fills gaps with the average of what surrounds them, from coarser and coarser copies.
+void fillGaps(std::vector<float>& d, int w, int h, float otherwise) {
+    if (w <= 1 && h <= 1) { if (std::isnan(d[0])) d[0] = otherwise; return; }
+    int W = (w + 1) / 2, H = (h + 1) / 2;
+    std::vector<float> c((size_t)W * H);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        float s = 0; int n = 0;
+        for (int j = 2 * y; j < std::min(h, 2 * y + 2); j++) for (int i = 2 * x; i < std::min(w, 2 * x + 2); i++) if (float v = d[(size_t)j * w + i]; !std::isnan(v)) { s += v; n++; }
+        c[(size_t)y * W + x] = n ? s / n : NAN;
+    }
+    fillGaps(c, W, H, otherwise);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (float& v = d[(size_t)y * w + x]; std::isnan(v)) v = c[(size_t)(y / 2) * W + x / 2];
 }
 
 /// Slides a small window by fractions of a pixel until both pictures agree best. The step above only
@@ -200,18 +234,27 @@ Depth stereo(const View& a, const View& b, V3 centre, double radius, int size) {
     straighten(a, o.R, o.f, o.cx, o.cy, size, o.rgb, ga);
     straighten(b, o.R, o.f, bx, by, size, other, gb);
     soften(ga, size, size); soften(gb, size, size);
-    double shift = o.cx - bx, far = o.f * B / (Z + radius) + shift, near = o.f * B / (Z - radius) + shift;
-    auto run = [&](const std::vector<float>& p, const std::vector<float>& q, int n, double lo, double hi) {
-        int l = (int)std::floor(lo) - 2, D = ((int)std::ceil(hi) + 3 - l + 7) / 8 * 8;
-        auto d = match(p, q, n, n, l, D);
-        islands(d, n, n, 100);
-        return d;
-    };
-    auto d = run(ga, gb, size, far, near);
-    // Plain areas often match only at half size, where noise is lower and a window covers more
-    int half = size / 2;
+    // Nothing closer than a third of the way to the camera: that keeps the number of steps in bounds
+    const double shift = o.cx - bx, far = o.f * B / (Z + radius) + shift, near = o.f * B / std::max(Z - radius, Z * 0.33) + shift;
+    // At half size, try all distances. Noise is lower there and a window covers more, so this also
+    // finds plain areas.
+    const int half = size / 2;
     auto shrink = [&](const std::vector<float>& g) { std::vector<float> s((size_t)half * half); for (int y = 0; y < half; y++) for (int i = 0; i < half; i++) { const float* p = &g[(size_t)2 * y * size + 2 * i]; s[(size_t)y * half + i] = (p[0] + p[1] + p[size] + p[size + 1]) / 4; } return s; };
-    auto e = run(shrink(ga), shrink(gb), half, far / 2, near / 2);
+    const int l = (int)std::floor(far / 2) - 2;
+    o.steps = std::min(400, ((int)std::ceil(near / 2) + 3 - l + 7) / 8 * 8);
+    auto e = match(shrink(ga), shrink(gb), half, half, l, o.steps);
+    islands(e, half, half, 100);
+    // At full size, only try distances close to that result
+    std::vector<int> starts((size_t)size * size);
+    const int NEAR = 24;
+    {
+        auto guess = e;
+        fillGaps(guess, half, half, (float)(shift / 2 + o.f * B / Z / 2));
+        for (int y = 0; y < size; y++) for (int i = 0; i < size; i++) starts[(size_t)y * size + i] = (int)std::lround(2 * guess[(size_t)std::min(half - 1, y / 2) * half + std::min(half - 1, i / 2)]) - NEAR / 2;
+    }
+    auto d = match(ga, gb, size, size, 0, NEAR, &starts);
+    islands(d, size, size, 100);
+    starts = {};
     for (int y = 0; y < size; y++) for (int i = 0; i < size; i++) {
         float& v = d[(size_t)y * size + i];
         if (!std::isnan(v)) continue;

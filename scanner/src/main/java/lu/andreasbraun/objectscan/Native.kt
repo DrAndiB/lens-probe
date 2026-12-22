@@ -17,6 +17,7 @@ object Native {
     ): Long
 
     external fun free(job: Long)
+    external fun log(job: Long, path: String)
     external fun cancel(job: Long)
     external fun progress(job: Long): Double
     external fun text(job: Long): String
