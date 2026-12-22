@@ -100,7 +100,7 @@ internal fun CaptureScreen(vm: ScanViewModel) {
 
 private fun words(stage: Stage, live: Live, lock: LockInfo?): Pair<String, String> = when (stage) {
     Stage.STARTING -> "Starting" to "Opening both lenses."
-    Stage.AIMING -> "Fill the circle" to "Hold the phone upright and look at the object from the side. Keep this distance for the whole scan."
+    Stage.AIMING -> "Frame the object" to "Keep it inside the circle, as close as it stays sharp, seen from the side. Then keep this distance for the whole scan."
     Stage.LOCKING -> "Hold still" to "Fixing focus and exposure."
     Stage.SAVING -> "Finishing" to "${live.shots} pictures"
     Stage.CAPTURING -> {
@@ -108,7 +108,7 @@ private fun words(stage: Stage, live: Live, lock: LockInfo?): Pair<String, Strin
         when (live.hint) {
             Hint.HOLD_STILL -> "Hold still" to count
             Hint.TAKING -> "Taking it" to count
-            Hint.TOO_SOFT -> "Not sharp" to "Go back to your starting distance, where the object fills the circle."
+            Hint.TOO_SOFT -> "Not sharp" to "Go back to your starting distance. If this side has no pattern, tap Take picture."
             Hint.COMPLETE -> "All views taken" to "$count Tap Finish."
             Hint.OUT_OF_DOME, Hint.MOVE_ON -> when (live.move) {
                 Move.LEFT -> "Walk left"

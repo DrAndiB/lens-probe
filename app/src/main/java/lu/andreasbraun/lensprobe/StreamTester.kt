@@ -195,8 +195,9 @@ class StreamTester(private val manager: CameraManager) : Closeable {
             val need = if (req.raw) 2 else 5
             if (st.frames < need) return "${req.lens.name} sent ${st.frames} pictures"
             val want = req.lens.info.focalMm
-            if (want != null && st.focalMm != null && abs(st.focalMm - want) > want * 0.03f) {
-                return "pictures for ${req.lens.name} came from another lens (${st.focalMm.fmt(2)} mm)"
+            val got = st.focalMm
+            if (want != null && got != null && abs(got - want) > want * 0.03f) {
+                return "pictures for ${req.lens.name} came from another lens (${got.fmt(2)} mm)"
             }
         }
         return null

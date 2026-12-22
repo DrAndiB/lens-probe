@@ -150,7 +150,9 @@ fun reportText(p: Probe, appVersion: String): String = buildString {
         line("frame sync", c.syncType)
         line("focal length", c.focalLengths.joinToString(", ") { "${it.fmt(2)} mm" })
         line("aperture", c.apertures.joinToString(", ") { "f/${it.fmt(1)}" })
-        if (c.sensorWidthMm != null && c.sensorHeightMm != null) line("sensor", "${c.sensorWidthMm.fmt(2)} x ${c.sensorHeightMm.fmt(2)} mm")
+        val width = c.sensorWidthMm
+        val height = c.sensorHeightMm
+        if (width != null && height != null) line("sensor", "${width.fmt(2)} x ${height.fmt(2)} mm")
         line("horizontal view", c.horizontalFov()?.let { "${it.fmt(1)} deg" })
         line("pixels", c.pixelArray)
         line("pixels in high-resolution mode", c.maxPixelArray)

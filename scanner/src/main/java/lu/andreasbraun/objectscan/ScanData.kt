@@ -103,5 +103,5 @@ fun scanJson(name: String, device: String, app: String, setup: LensSetup, wideHa
     ),
 )
 
-/** Diameter of the circle on the screen that the object should fill, as a part of the short side. */
+/** Diameter of the circle on the screen that the object should stay inside, as a part of the short side. */
 const val RING_FRACTION = 0.72
