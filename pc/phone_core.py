@@ -89,9 +89,9 @@ def main():
         if code:
             sys.exit(f"Stopped ({code}): {lib.s3d_text(job).decode()}")
 
-    def load(k, i):
+    def load(k, i, full=False):
         img = cv2.cvtColor(cv2.imread(str(root / "images" / k / shots[i]["file"])), cv2.COLOR_BGR2RGB)
-        if a.reduce > 1:
+        if a.reduce > 1 and not full:
             img = cv2.resize(img, None, fx=1 / a.reduce, fy=1 / a.reduce, interpolation=cv2.INTER_AREA)
         return np.ascontiguousarray(img)
 
@@ -100,7 +100,7 @@ def main():
         return lib.s3d_features(job, x[0] == "wide", x[1], img.ctypes.data, img.shape[1], img.shape[0], 3, img.shape[1] * 3)
 
     def crop(i):
-        img = load("detail", i)
+        img = load("detail", i, full=True)
         return lib.s3d_crop(job, i, img.ctypes.data, img.shape[1], img.shape[0], 3, img.shape[1] * 3)
 
     with ThreadPoolExecutor(2) as pool:

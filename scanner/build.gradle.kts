@@ -55,6 +55,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            ndk { abiFilters += "x86_64" } // for the emulator in the smoke test
         }
     }
 
