@@ -5,7 +5,9 @@ Two Android apps (Kotlin + Compose) and a PC script that together form a 3D obje
 - `scanner/`: **Object Scan**, the capture app. Exports `scan-YYYYMMDD-HHMMSS.zip` to Downloads/ObjectScan on the phone.
 - `app/`: **Lens Probe**, reports what the phone's cameras offer to apps.
 - `cameras/`: code that both share.
-- `pc/scan3d.py`: turns a scan ZIP into a model with real dimensions.
+- `core/`: C++ that makes the model on the phone (C interface in `scan3d.h`, bridge in `scanner/src/main/cpp/jni.cpp`, steps in `ModelMaker.kt`).
+- `pc/scan3d.py`: turns a scan ZIP into a model with real dimensions on a PC. A separate implementation with COLMAP and Open3D, useful for a second opinion.
+- `pc/phone_core.py`: runs `core/` on a PC with the pictures of a scan ZIP.
 
 ## Processing a scan
 
@@ -48,6 +50,14 @@ The person usually says something like "process my latest scan". The PC runs Win
 
 Reference, December 2026, `--quality normal`, simulated pictures at half the phone's resolution: typical surface error 0.04 mm and size within 0.1 % for the ordinary object; with `--hard --quality fast` 0.3 mm, about 80 % of the visible surface within 1 mm, and the note about a patchy surface.
 
+`core/` has its own check, with the same simulated scans:
+
+```bash
+python pc/phone_core.py test-scan.zip out --reduce 2 --drift 5
+```
+
+`--reduce 2` searches half-size pictures as the app does, `--drift` makes the simulated motion sensor drift. Reference, December 2026, same scans as above: 0.05 mm and size within 0.1 % for the ordinary object; 0.2 mm, size within 0.5 % and the patchy note with `--hard`. After changes to `core/`, also build it once with `-fsanitize=address,undefined`: a memory error there closes the whole app.
+
 ## Building the apps
 
-GitHub Actions builds both APKs on every push to `main` and publishes them under Releases. Pushing to another branch and starting the workflow by hand builds without publishing. Logic without Android types is covered by unit tests in `app/src/test` and `scanner/src/test`.
+GitHub Actions builds both APKs on every push to `main` and publishes them under Releases. Pushing to another branch and starting the workflow by hand builds without publishing. `Try the app in an emulator` (push to a `try/...` branch) drives the app without its camera part and keeps screenshots. Logic without Android types is covered by unit tests in `app/src/test` and `scanner/src/test`.

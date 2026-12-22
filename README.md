@@ -1,12 +1,14 @@
 # Object Scan and Lens Probe
 
-A 3D scanner for small objects, built for the Galaxy S26 Ultra. The phone takes the pictures, a PC makes the model.
+A 3D scanner for small objects, built for the Galaxy S26 Ultra. The phone takes the pictures and makes the model itself, or hands the pictures to a PC.
 
 ```mermaid
 flowchart LR
-    A[Object Scan app<br/>main lens or 3x + ultrawide] -->|one ZIP| B[Shared folder<br/>e.g. OneDrive]
-    B --> C[PC: scan3d.py]
-    C --> D[model.stl, model.ply,<br/>report with real size]
+    A[Object Scan app<br/>main lens or 3x + ultrawide] --> P[On the phone<br/>core/ in C++]
+    A -->|one ZIP| B[Shared folder<br/>or cable]
+    B --> C[On a PC<br/>scan3d.py]
+    P --> D[model.stl, model.ply<br/>with real size]
+    C --> D
 ```
 
 ## Object Scan (`scanner/`)
@@ -18,7 +20,13 @@ flowchart LR
 
 Tips: bright, even light; the object on a printed page or newspaper; walk around the object instead of turning it. Shiny, transparent or plain surfaces need a matt spray.
 
-## The model (`pc/`)
+## The model on the phone (`core/`)
+
+Open a saved scan and tap **Make the model**. The app then shows it in 3D and shares it as STL (closed, for printing) or PLY (with colours).
+
+Plain C++ without outside libraries: SIFT points, matching guided by the motion sensors, one joint solution for all camera positions followed by bundle adjustment, scale from the known distance between the two lenses, semi-global stereo matching, and a signed distance volume for the surface.
+
+## The model on a PC (`pc/`)
 
 ```powershell
 py -3 -m venv .venv
@@ -39,6 +47,8 @@ Finds out what a phone's rear cameras offer to other apps: which lenses can be u
 Neither app has internet access. Pictures leave the phone only through the share menu.
 
 ## Build
+
+**Try the app in an emulator** (Actions tab, or a push to a `try/...` branch) installs Object Scan in an emulator, makes a model from a simulated scan and keeps screenshots.
 
 GitHub Actions runs the unit tests, builds signed release APKs on every push to `main` and publishes them under **Releases** (the five newest builds are kept).
 

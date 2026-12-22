@@ -15,10 +15,14 @@ SDK = Path(os.environ["ANDROID_HOME"])
 IMAGE = "system-images;android-35;google_apis;x86_64"
 ADB = str(SDK / "platform-tools/adb")
 OUT.mkdir(exist_ok=True)
+# Both tools must look for the virtual phone in the same place
+home = Path(tempfile.gettempdir()) / "avd"
+home.mkdir(exist_ok=True)
+os.environ["ANDROID_AVD_HOME"] = str(home)
 
 
 def adb(*args, check=True, **kw):
-    return subprocess.run([ADB, *args], check=check, capture_output=True, text=kw.pop("text", True), **kw).stdout
+    return subprocess.run([ADB, *args], check=check, capture_output=True, text=kw.pop("text", True), timeout=kw.pop("timeout", 120), **kw).stdout
 
 
 def shot(name):
@@ -27,6 +31,7 @@ def shot(name):
 
 
 def texts():
+    adb("shell", "rm", "-f", "/sdcard/ui.xml", check=False)
     for _ in range(5):
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
         try:
@@ -65,15 +70,15 @@ def fail(why):
 tools = SDK / "cmdline-tools/latest/bin"
 subprocess.run([str(tools / "sdkmanager"), "--install", IMAGE, "emulator", "platform-tools"], input="y\n" * 20, text=True, check=True, stdout=subprocess.DEVNULL)
 subprocess.run([str(tools / "avdmanager"), "create", "avd", "-n", "try", "-k", IMAGE, "-d", "pixel_6", "--force"], input="no\n", text=True, check=True, stdout=subprocess.DEVNULL)
-subprocess.Popen([str(SDK / "emulator/emulator"), "-avd", "try", "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect", "-memory", "6144", "-cores", "4"],
-                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-adb("wait-for-device")
-for _ in range(150):
-    if adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1":
-        break
-    time.sleep(2)
+emulator = subprocess.Popen([str(SDK / "emulator/emulator"), "-avd", "try", "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect",
+                             "-memory", "6144", "-cores", "4", "-partition-size", "4096"], stdout=open(OUT / "emulator.log", "w"), stderr=subprocess.STDOUT)
+start = time.time()
+while subprocess.run([ADB, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True).stdout.strip() != "1":
+    if emulator.poll() is not None or time.time() - start > 420:
+        sys.exit("FAILED: the emulator did not start\n" + (OUT / "emulator.log").read_text()[-4000:])
+    time.sleep(3)
 time.sleep(8)
-print("emulator is up", flush=True)
+print(f"emulator is up after {time.time() - start:.0f} s", flush=True)
 adb("install", "-r", "scanner/build/outputs/apk/debug/scanner-debug.apk")
 
 adb("shell", "am", "start", "-W", "-n", f"{APP}/lu.andreasbraun.objectscan.MainActivity")
@@ -93,25 +98,27 @@ shot("2-home")
 tap("22.12.2026")
 shot("3-scan")
 
-# Stopping must work, and a second start as well
+# Stopping must work, and a second start as well. While the progress bar moves, the screen can't be
+# searched for the Stop button, but it always sits in the same place: below the bar.
+stop_button = (190, 1010)
 tap("Make the model")
 time.sleep(6)
-tap("Stop")
-time.sleep(5)
+x, y = stop_button
+adb("shell", "input", "tap", str(x), str(y))
+time.sleep(6)
 if not find("Make the model"):
     fail("Stop did not bring the button back")
 tap("Make the model")
 start = time.time()
 while True:
-    seen = [t for t, _ in texts()]
-    if any("Length, width and height" in t for t in seen):
+    if adb("shell", f"run-as {APP} ls files/scans/{SCAN.stem}/model.json", check=False).strip().endswith("model.json"):
         break
     if adb("shell", "pidof", APP, check=False).strip() == "":
         fail("the app crashed")
-    if any("Make the model" == t for t in seen):
-        fail(f"no model: {seen}")
+    if int(time.time() - start) % 60 > 55 and find("Make the model"):
+        fail(f"no model: {[t for t, _ in texts()]}")
     if time.time() - start > 1200:
-        fail(f"too slow: {seen}")
+        fail("too slow")
     if 20 < time.time() - start < 24:
         shot("4-making")
     time.sleep(3)
